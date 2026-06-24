@@ -1,5 +1,19 @@
 # Pontix Extension Architecture
 
+## Engineering Guardrail
+
+Substantial code changes must preserve the runtime boundaries below. Before
+adding features or refactoring, identify whether the owner is the content
+script, service worker, side panel, source-binding module, platform client,
+storage layer, or manifest/package output. Prefer extending the owning module
+over growing a broad script with unrelated responsibilities.
+
+For broad but working code, add tests or smoke evidence for current message
+contracts, storage behavior, token handling, privacy redaction, and visible UI
+behavior before splitting by domain. Do not combine 2000NL Connect/auth,
+source-provenance capture, provider cleanup, and UI redesign in one change
+unless that combined scope is explicitly requested.
+
 ## Runtime Boundaries
 
 Pontix has three extension runtimes:
@@ -94,6 +108,12 @@ not allowed for production builds. The Supabase template uses bundled
 `supabase.js` and falls back to local-only mode when it is unavailable.
 
 ## 2000NL Relation
+
+Pontix is tracked with 2000NL and AudioFilms in the shared GitHub Project
+`AudioFilms / 2000NL Roadmap`:
+https://github.com/users/vbalashi/projects/2. For cross-repo ownership and
+routing, read
+`../docs/project-map/2000nl-audiofilms-translate-extension.md`.
 
 Pontix should call 2000NL directly from its service worker using its own
 Connected Client. It must not proxy through AudioFilms and must not reuse the

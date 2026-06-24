@@ -15,8 +15,35 @@ security-sensitive browser extension, not as a generic web app.
 - `.build/` and `build/`: generated output, not source of truth.
 - `docs/`: policy, privacy, and setup notes.
 
+## Related Workspaces
+
+Pontix is tracked with 2000NL and AudioFilms in the shared GitHub Project
+`AudioFilms / 2000NL Roadmap`:
+https://github.com/users/vbalashi/projects/2.
+
+Before changing behavior that crosses 2000NL platform lookup/translation,
+connected-client auth, source provenance, AudioFilms YouTube practice, or shared
+extension interaction patterns, read the coordination map:
+`../docs/project-map/2000nl-audiofilms-translate-extension.md`.
+
+Related local workspaces:
+
+- `../2000nl` - platform API, dictionary data, user
+  dictionaries, card/progress state, and source/provenance storage.
+- `../audiofilms` - AudioFilms app, subtitle/practice backend,
+  and YouTube shadowing extension.
+
+Keep Pontix as its own Chrome extension. It may compare patterns with
+AudioFilms, but it must use its own 2000NL Connected Client, token storage,
+message contract, and source-binding model.
+
 ## Safe Change Rules
 
+- Before substantial code changes, new features, contract changes, or refactors,
+  read `ARCHITECTURE.md` and identify the owning runtime: content script,
+  service worker, side panel, source binding, platform client, storage, or
+  manifest/package output. Do not add unrelated responsibilities to a broad
+  script when a boundary module already exists.
 - Read `ARCHITECTURE.md` before auth, storage, messaging, manifest, or provider
   changes.
 - Preserve user changes in `src/scripts/content.js`; this file often has local
@@ -30,6 +57,10 @@ security-sensitive browser extension, not as a generic web app.
 - Keep Pontix Supabase auth separate from future 2000NL Connect auth.
 - Add or update tests when changing message validation, storage lifecycle,
   manifest permissions, or token attachment rules.
+- When decomposing broad but working extension code, first add tests or smoke
+  evidence for current message contracts, token attachment rules, storage
+  lifecycle, privacy redaction, and user-visible behavior. Then split by stable
+  runtime/domain boundaries.
 
 ## Validation
 
