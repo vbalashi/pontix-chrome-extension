@@ -3,4 +3,10 @@
 (?d).venv
 (?d)*/.venv
 (?d)build/
+(?d).build/
+(?d).worktrees/
+.env
+.env.local
+.env.development
+.env.production
 (?d)dist/

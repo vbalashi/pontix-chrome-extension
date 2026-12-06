@@ -5,7 +5,7 @@ A Chrome extension for translation with multiple providers and cloud sync capabi
 ## 📁 Project Structure
 
 ```
-translate-extension/
+Pontix/
 ├── src/                          # Source code
 │   ├── scripts/                  # JavaScript files
 │   │   ├── background.js         # Background script
@@ -42,15 +42,13 @@ translate-extension/
 
 ```bash
 # Clone the repository
-git clone <repository-url>
-cd translate-extension
+git clone https://github.com/vbalashi/pontix-chrome-extension.git Pontix
+cd Pontix
 
 # Install dependencies
-npm install
-
-# Setup environment variables
-npm run setup
-# Then edit .env file with your Supabase credentials
+npm ci
+cp .env.example .env
+# Configure the local .env using the setup guide.
 ```
 
 ### 2. Configure Supabase
@@ -170,3 +168,11 @@ Built packages are stored in `dist/` directory:
 ## 📄 License
 
 ISC License - see package.json for details.
+
+## Project documentation
+
+- [Browser targets and source layout](browsers/README.md)
+- [Workspace rules and validation](AGENTS.md)
+- [Extension architecture](ARCHITECTURE.md) and [setup](SETUP.md)
+- [Product scope](docs/product-specs/index.md), [execution plans](docs/exec-plans/README.md), and [technical debt](docs/tech-debt/index.md)
+- [Chrome Web Store publishing](docs/CHROME_STORE_README.md) and [historical troubleshooting notes](docs/archive/)

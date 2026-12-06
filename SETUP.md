@@ -18,10 +18,10 @@ This guide helps you set up the Chrome extension project on a new machine after 
 ### 1. Install Dependencies
 ```bash
 # Navigate to project directory
-cd translate-extension
+cd Pontix
 
 # Install all dependencies from package.json
-npm install
+npm ci
 ```
 
 ### 2. Environment Configuration
@@ -46,15 +46,14 @@ npm run package
 
 ### ✅ Synced Files (Source Code)
 - `src/` - All source code
-- `package.json` - Dependency definitions
+- `package.json` and `package-lock.json` - Dependency definitions and locked versions
 - `docs/` - Documentation
 - `icons/` - Extension icons
 - `README.md`, `SECURITY.md` - Project docs
 - Build scripts: `build-*.js`, `*.sh`
 
 ### 🚫 NOT Synced (Generated/Machine-Specific)
-- `node_modules/` - **NEVER sync this!** (Use `npm install`)
-- `package-lock.json` - Lock file (generated)
+- `node_modules/` - **NEVER sync this!** (Use `npm ci`)
 - `build/`, `.build/`, `dist/` - Build outputs
 - `.env` - Environment variables (machine-specific)
 - IDE files (`.vscode/`, `.cursor/`, etc.)
@@ -85,7 +84,7 @@ npm cache clean --force
 
 # Delete node_modules and reinstall
 rm -rf node_modules/
-npm install
+npm ci
 ```
 
 ### Build Issues
@@ -107,7 +106,7 @@ chmod +x test-build.sh
 ## 📦 Project Structure
 
 ```
-translate-extension/
+Pontix/
 ├── src/                    # 🔄 Source code (synced)
 │   ├── html/              # Extension pages
 │   ├── scripts/           # JavaScript files
@@ -133,7 +132,7 @@ translate-extension/
 ## 🤝 Team Development
 
 1. **Sync only source code** via Syncthing
-2. **Each developer runs** `npm install` locally
+2. **Each developer runs** `npm ci` locally
 3. **Share environment templates** (`.env.example`)
 4. **Coordinate build script changes** in `package.json`
 5. **Test builds independently** on each machine 

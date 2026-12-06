@@ -14,6 +14,13 @@ behavior before splitting by domain. Do not combine 2000NL Connect/auth,
 source-provenance capture, provider cleanup, and UI redesign in one change
 unless that combined scope is explicitly requested.
 
+## Browser Targets
+
+The current runtime and packaging described here apply to Chrome. See the
+[browser target map](browsers/README.md) for the Firefox and Safari source
+locations and the [cross-browser code boundaries](browsers/architecture.md)
+for the reuse plan.
+
 ## Runtime Boundaries
 
 Pontix has three extension runtimes:

@@ -1,11 +1,11 @@
 # Dependencies
 node_modules/
-package-lock.json
 
 # Build outputs and generated files
 build/
 .build/
-dist/*.zip
+.worktrees/
+dist/
 
 # Environment variables and sensitive data
 .env

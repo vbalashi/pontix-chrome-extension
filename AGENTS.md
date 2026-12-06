@@ -15,6 +15,17 @@ security-sensitive browser extension, not as a generic web app.
 - `.build/` and `build/`: generated output, not source of truth.
 - `docs/`: policy, privacy, and setup notes.
 
+## Project Documentation
+
+- [Browser targets and placement](browsers/README.md)
+- [Architecture and runtime boundaries](ARCHITECTURE.md)
+- [Setup and build](SETUP.md)
+- [Product scope](docs/product-specs/index.md)
+- [Execution plans](docs/exec-plans/) and [technical debt](docs/tech-debt/index.md)
+
+Use the dev workspace agent lifecycle for material work. Keep build and test
+output local.
+
 ## Related Workspaces
 
 Pontix is tracked with 2000NL and AudioFilms in the shared GitHub Project
@@ -67,7 +78,7 @@ message contract, and source-binding model.
 Run:
 
 ```bash
-npm test
+npm test -- --runInBand
 npm run package
 ```
 

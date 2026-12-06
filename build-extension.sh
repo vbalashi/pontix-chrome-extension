@@ -36,14 +36,14 @@ if [ -f ".build/supabase.js" ]; then
     cp .build/supabase.js build/
     echo "✅ Copied supabase.js"
 else
-    echo "⚠️  supabase.js not found - run npm run build:supabase first"
+    echo "⚠️  supabase.js not found - run npm run build first"
 fi
 
 if [ -f ".build/supabase-client.js" ]; then
     cp .build/supabase-client.js build/
     echo "✅ Copied supabase-client.js"
 else
-    echo "⚠️  supabase-client.js not found - run npm run build:supabase first"
+    echo "⚠️  supabase-client.js not found - run npm run build first"
 fi
 
 echo "🎉 Build complete! Extension files are in ./build/"
@@ -53,4 +53,4 @@ echo "1. Open Chrome and go to chrome://extensions/"
 echo "2. Enable 'Developer mode'"
 echo "3. Click 'Load unpacked' and select the ./build/ folder"
 echo ""
-echo "💡 Remember to run 'npm run build:supabase' if you need cloud sync features"
+echo "💡 Remember to run 'npm run build' if you need cloud sync features"
