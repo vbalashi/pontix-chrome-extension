@@ -172,6 +172,7 @@ ISC License - see package.json for details.
 ## Project documentation
 
 - [Browser targets and source layout](browsers/README.md)
+- [Mobile targets for iOS and Android](mobile/README.md)
 - [Workspace rules and validation](AGENTS.md)
 - [Extension architecture](ARCHITECTURE.md) and [setup](SETUP.md)
 - [Product scope](docs/product-specs/index.md), [execution plans](docs/exec-plans/README.md), and [technical debt](docs/tech-debt/index.md)

@@ -1,7 +1,7 @@
-# Pontix Extension Workspace
+# Pontix Workspace
 
-This repository is the Pontix Chrome extension workspace. Treat it as a
-security-sensitive browser extension, not as a generic web app.
+This repository owns the Pontix browser extensions and planned mobile clients.
+Apply the architecture and privacy boundaries to each target.
 
 ## Repo Map
 
@@ -18,6 +18,7 @@ security-sensitive browser extension, not as a generic web app.
 ## Project Documentation
 
 - [Browser targets and placement](browsers/README.md)
+- [Mobile targets and placement](mobile/README.md)
 - [Architecture and runtime boundaries](ARCHITECTURE.md)
 - [Setup and build](SETUP.md)
 - [Product scope](docs/product-specs/index.md)
@@ -44,9 +45,9 @@ Related local workspaces:
 - `../audiofilms` - AudioFilms app, subtitle/practice backend,
   and YouTube shadowing extension.
 
-Keep Pontix as its own Chrome extension. It may compare patterns with
-AudioFilms, but it must use its own 2000NL Connected Client, token storage,
-message contract, and source-binding model.
+Each Pontix target uses its own 2000NL Connected Client registration,
+trusted token storage and target-specific entry points. Follow the platform
+contracts for messages and source binding.
 
 ## Safe Change Rules
 

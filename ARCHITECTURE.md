@@ -1,4 +1,8 @@
-# Pontix Extension Architecture
+# Pontix Architecture
+
+The runtime details below describe the current Chrome implementation. The
+[mobile product and integration plan](docs/product-specs/mobile.md) defines
+mobile ownership and the boundary with 2000NL.
 
 ## Engineering Guardrail
 
