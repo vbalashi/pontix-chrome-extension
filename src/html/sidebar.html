@@ -30,17 +30,38 @@
             </div>
 
             <div class="page-content">
+                <div class="service-picker">
+                    <label for="translation-service">Translation service</label>
+                    <select id="translation-service">
+                        <option value="2000nl">2000NL</option>
+                        <option value="personal">Personal providers (automatic)</option>
+                    </select>
+                </div>
+
                 <div class="selected-word-container">
                     <div class="selected-text" id="selection">Select text to translate</div>
                     <div class="context-sentence" id="sentence"></div>
                 </div>
 
-                <div id="translations-container">
-                    <!-- Translation boxes will be dynamically created -->
-                </div>
+                <section id="connect-panel" aria-label="2000NL dictionary and translation">
+                    <div class="connect-account">
+                        <p id="connect-status" role="status">Checking 2000NL connection…</p>
+                        <button class="secondary-button" id="connect-sign-in" disabled>Sign in to 2000NL</button>
+                        <button class="secondary-button" id="connect-sign-out" hidden>Disconnect</button>
+                    </div>
+                    <div class="connect-actions">
+                        <button class="primary-button" id="connect-lookup" disabled>Look up Dutch word</button>
+                        <button class="primary-button" id="connect-translate" disabled>Translate with context</button>
+                    </div>
+                    <p class="connect-help">Choose an action to send the selection and its sentence to 2000NL.</p>
+                    <div id="connect-result" role="status" aria-live="polite"></div>
+                </section>
 
-                <div class="add-translation-container">
-                    <button id="add-translation-button">+ Add another translation</button>
+                <div id="personal-providers" hidden>
+                    <div id="translations-container"></div>
+                    <div class="add-translation-container">
+                        <button id="add-translation-button">+ Add another translation</button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -345,6 +366,8 @@
     <!-- Include our Supabase auth helper -->
     <script src="../supabase-client.js"></script>
     <!-- Include main sidebar script -->
+    <script src="../panelSelection.js"></script>
+    <script src="../connectedPanel.js"></script>
     <script src="../sidebar.js"></script>
 </body>
 </html>

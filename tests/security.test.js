@@ -55,14 +55,35 @@ test('2000nl bearer attachment is allowlisted', () => {
     expect(shouldAttach2000NlBearer('https://2000.dilum.io/anything')).toBe(false);
 });
 
-test('2000nl service worker commands are explicit allowlisted messages', () => {
-    for (const action of [
-        'connect2000nl',
-        'disconnect2000nl',
-        'get2000nlSession',
-        'platformLookup',
-        'platformAction',
+const panel = { id: 'ext', url: 'chrome-extension://ext/html/sidebar.html' };
+
+test.each([
+    { action: 'connect2000nl' },
+    { action: 'disconnect2000nl' },
+    { action: 'get2000nlSession' },
+    { action: 'platformLookup', query: 'huis' },
+    { action: 'platformTextTranslation', text: 'een huis' },
+    { action: 'platformAction', platformAction: 'start-learning' },
+])('requires a versioned top-level panel sender for $action', fields => {
+    const message = { version: 1, ...fields };
+    expect(validateInternalMessage(message, panel, 'ext')).toEqual({ ok: true, action: fields.action });
+    for (const sender of [
+        { ...panel, url: 'https://example.test', tab: { id: 1 } },
+        { ...panel, frameId: 1 }, { id: 'ext' }, { ...panel, id: 'other' },
     ]) {
-        expect(validateInternalMessage({ action }, { id: 'ext' }, 'ext')).toEqual({ ok: true, action });
+        expect(validateInternalMessage(message, sender, 'ext').ok).toBe(false);
     }
+    for (const extra of [{ version: 0 }, { baseUrl: 'https://example.test' }, { clientId: 'other' }]) {
+        expect(validateInternalMessage({ ...message, ...extra }, panel, 'ext').ok).toBe(false);
+    }
+});
+
+test.each([
+    { action: 'platformLookup', query: ' ' },
+    { action: 'platformLookup', query: 'x'.repeat(2001) },
+    { action: 'platformTextTranslation', text: 10 },
+    { action: 'platformTextTranslation', text: 'huis', contextText: 'x'.repeat(4001) },
+    { action: 'platformTextTranslation', text: 'huis', targetLanguageCode: 'not/a/language' },
+])('rejects invalid $action input before network work', payload => {
+    expect(validateInternalMessage({ version: 1, ...payload }, panel, 'ext').ok).toBe(false);
 });

@@ -90,6 +90,10 @@ async function start2000NlConnect(params = {}) {
     });
     if (stateOwner.generation !== generation) return sessionChanged();
     const redirect = new URL(redirectedTo);
+    const expectedRedirect = new URL(redirectUri);
+    if (redirect.origin !== expectedRedirect.origin || redirect.pathname !== expectedRedirect.pathname) {
+        return { success: false, error: 'unexpected_connect_redirect' };
+    }
     const error = redirect.searchParams.get('error');
     if (error) return { success: false, error };
     if (redirect.searchParams.get('state') !== state) {
@@ -223,36 +227,83 @@ async function get2000NlSessionState(params = {}) {
     return { success: true, session: publicSessionState(session) };
 }
 
-async function performPlatformLookup(params = {}) {
+async function postPlatformQuery(params, path, body, failureCode) {
+    const state = coordinator(params.storage);
+    const generation = state.generation;
     const sessionResult = await getValid2000NlSession(params);
     if (!sessionResult.success) return sessionResult;
-    const baseUrl = normalizeBaseUrl(params.baseUrl || DEFAULT_2000NL_BASE_URL);
-    const url = `${baseUrl}${PLATFORM_LOOKUP_PATH}`;
-    const headers = { 'Content-Type': 'application/json' };
-    if (!shouldAttach2000NlBearer(url)) return { success: false, error: 'platform_route_not_allowlisted' };
-    headers.Authorization = `Bearer ${sessionResult.session.access_token}`;
+    if (state.generation !== generation) return sessionChanged();
+    const url = normalizeBaseUrl(params.baseUrl) + path;
+    if (!shouldAttach2000NlBearer(url)) {
+        return { success: false, error: 'platform_route_not_allowlisted' };
+    }
     const response = await params.fetchImpl(url, {
         method: 'POST',
-        headers,
-        body: JSON.stringify({
-            query: params.query,
-            languageCode: params.languageCode || 'nl',
-            contextText: params.contextText || '',
-            intent: params.intent || 'pontix-selection',
-            includeUserState: true,
-            includeTranslations: true,
-        }),
+        redirect: 'error',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${sessionResult.session.access_token}`,
+        },
+        body: JSON.stringify(body),
     });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) {
-        return {
-            success: false,
-            error: payload?.error || 'platform_lookup_failed',
-            status: response.status,
-            detail: payload?.detail,
-        };
+    const payload = await response.json().catch(() => null);
+    if (state.generation !== generation) return sessionChanged();
+    if (!response.ok || !payload) {
+        const error = typeof payload?.error === 'string' && /^[a-z0-9_]{1,80}$/.test(payload.error)
+            ? payload.error : failureCode;
+        return { success: false, error, status: response.status };
     }
     return { success: true, result: payload };
+}
+
+async function performPlatformLookup(params = {}) {
+    return postPlatformQuery(params, PLATFORM_LOOKUP_PATH, {
+        query: params.query,
+        languageCode: params.languageCode || 'nl',
+        contextText: params.contextText || '',
+        intent: params.intent || 'dictionary-lookup',
+        includeUserState: params.includeUserState !== false,
+        includeTranslations: true,
+    }, 'platform_lookup_failed');
+}
+
+async function lookupPanelDictionary(params) {
+    const response = await performPlatformLookup({ ...params, includeUserState: false });
+    if (!response.success) return response;
+    const items = response.result.items;
+    if (!Array.isArray(items)) return { success: false, error: 'invalid_lookup_response' };
+    const text = value => typeof value === 'string' ? value : '';
+    return {
+        success: true,
+        result: {
+            items: items.filter(item => typeof item?.entry?.headword === 'string').map(({ entry }) => ({
+                headword: entry.headword,
+                partOfSpeech: text(entry.partOfSpeech),
+                definition: text(entry.content?.summary?.definition),
+                definitionTranslation: text(entry.content?.summary?.definitionTranslation),
+                headwordTranslation: text(entry.content?.headwordTranslation),
+            })),
+        },
+    };
+}
+
+async function translatePlatformText(params) {
+    const response = await postPlatformQuery(params, '/api/platform/v1/text-translation', {
+        text: params.text,
+        contextText: params.contextText || undefined,
+        targetLanguageCode: params.targetLanguageCode,
+        sourceLanguageCode: 'auto',
+        purpose: 'pontix-phrase',
+    }, 'platform_translation_failed');
+    if (!response.success) return response;
+    const { status, translatedText, retryAfterMs } = response.result;
+    if (status === 'ready' && typeof translatedText === 'string' && translatedText.trim()) {
+        return { success: true, result: { status, translatedText } };
+    }
+    if (status === 'pending' && Number.isSafeInteger(retryAfterMs) && retryAfterMs > 0) {
+        return { success: true, result: { status, retryAfterMs } };
+    }
+    return { success: false, error: 'invalid_translation_response' };
 }
 
 function createPlatformActionRequest(params = {}) {
@@ -381,7 +432,7 @@ function publicSessionState(session) {
         connected: true,
         expiresAt: session.expires_at || null,
         scope: session.scope || '',
-        user: session.user || null,
+        user: session.user ? { id: session.user.id, email: session.user.email || null } : null,
         clientId: session.client_id || DEFAULT_2000NL_CLIENT_ID,
     };
 }
@@ -432,6 +483,8 @@ module.exports = {
     exchangeAuthorizationCode,
     get2000NlSessionState,
     performPlatformLookup,
+    lookupPanelDictionary,
+    translatePlatformText,
     performPlatformAction,
     refresh2000NlSession,
     start2000NlConnect,

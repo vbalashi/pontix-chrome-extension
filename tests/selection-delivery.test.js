@@ -6,7 +6,10 @@ const { JSDOM } = require('jsdom');
 
 const scripts = path.join(__dirname, '../src/scripts');
 
-test('concurrent consumers claim the production worker snapshot once', () => {
+test.each([
+    ['concurrent consumers claim a snapshot once', 'selection-worker.mjs'],
+    ['Connect commands share a session for lookup and translation', 'connect-panel-worker.mjs'],
+])('production worker: %s', (_, fixture) => {
     // Chrome loads the worker as ESM, while this package runs Jest as CommonJS.
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pontix-worker-'));
     try {
@@ -14,7 +17,7 @@ test('concurrent consumers claim the production worker snapshot once', () => {
         for (const name of ['background', 'platformClient', 'security', 'sourceBinding']) {
             fs.copyFileSync(path.join(scripts, name + '.js'), path.join(dir, name + '.js'));
         }
-        execFileSync(process.execPath, [path.join(__dirname, 'fixtures/selection-worker.mjs'), dir]);
+        execFileSync(process.execPath, [path.join(__dirname, 'fixtures', fixture), dir]);
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }

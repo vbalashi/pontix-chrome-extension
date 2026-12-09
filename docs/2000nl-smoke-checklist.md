@@ -2,22 +2,36 @@
 
 Use this checklist before closing the Pontix web/text/ebook provenance issue.
 
+## Isolated Chrome check
+
+From the repository root, build the extension with `npm run package`. With
+Node 22 or newer, OpenSSL, Chrome for Testing, and `playwright-core` available
+to Node, run:
+
+```sh
+CHROME_BINARY="/path/to/chrome" node tests/smoke/connect-panel.cjs
+```
+
+If Playwright is installed outside this repository, set `NODE_PATH` to its
+parent `node_modules` directory. The test uses a temporary Chrome profile and
+a local HTTPS fixture for consent, token exchange, lookup and translation.
+The following checks cover an installation against a registered live client.
+
 ## Prerequisites
 
 - Pontix is loaded from the generated `build/` directory.
-- The extension ID is registered in 2000NL as `pontix_chrome_dev` or
-  `pontix_chrome`.
+- The shipped build requests the active 2000NL Connected Client `pontix_chrome`. Register the stable Chrome extension ID used for this installation. An unpacked build in a different directory can receive a different ID.
 - The registration includes:
   - redirect URI from `chrome.identity.getRedirectURL()`;
   - origin `chrome-extension://<extension-id>`;
   - scopes `platform:read platform:write offline_access`.
-- The tester can sign in to 2000NL and approve Connect consent.
+- The extension origin is allowed by the Connect and Platform endpoints. The public metadata request to `/api/connect/clients/pontix_chrome` with the exact `redirect_uri` and space-separated `scope` should return HTTP 200. An `invalid_client` response requires the registration owner to check client status.
+- The tester can sign in to 2000NL and approve Connect consent. Set a target translation language on the test account.
 
 ## Smoke Cases
 
 1. Connect
-   - Trigger `connect2000nl` from the side panel or service-worker command
-     surface.
+   - Open the side panel and start sign-in.
    - Approve 2000NL Connect.
    - Verify `get2000nlSession` reports `connected: true` without exposing token
      values to the side panel or content script.
@@ -34,6 +48,15 @@ Use this checklist before closing the Pontix web/text/ebook provenance issue.
    - Submit `platformLookup` for the selected form.
    - Verify the request goes to `/api/platform/v1/lookup`.
    - Verify no mutation endpoint is called during lookup.
+   - Confirm the panel shows the matching dictionary entry, or a clear empty result.
+   - Select a phrase in a sentence and request translation. Verify one logical
+     translation request targets `/api/platform/v1/text-translation` with
+     `purpose: "pontix-phrase"` and the surrounding sentence. A pending
+     response can require polling. Verify the panel displays the account-language
+     translation without prompting for a provider key.
+   - Reopen the panel and repeat a request. Verify the same session is used
+     without another consent prompt. Select personal providers to check access
+     to the existing translation boxes.
 
 4. Explicit learning action
    - Submit `platformAction` for an available card action.
