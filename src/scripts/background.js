@@ -15,7 +15,13 @@ import {
 import { createSelectionSourceBinding } from './sourceBinding.js';
 
 const SELECTION_STORAGE_KEY = 'sidePanel_textSelected';
-let latestSelectionSnapshot = null;
+// Startup and live notifications may both try to consume the same snapshot.
+let selectionQueue = Promise.resolve();
+function queueSelection(operation) {
+    const result = selectionQueue.then(operation);
+    selectionQueue = result.catch(() => {});
+    return result;
+}
 
 restrictTrustedStorageAccess();
 cleanupLegacySecrets();
@@ -47,7 +53,7 @@ async function translateWithDeepL(word, sentence, targetLang, apiKey) {
             return { success: false, error: 'No translation found' };
         }
     } catch (error) {
-        console.error('DeepL error:', error);
+        console.error('DeepL failed');
         return { success: false, error: 'Translation failed' };
     }
 }
@@ -73,7 +79,7 @@ async function translateWithMicrosoft(word, sentence, targetLang, apiKey) {
             return { success: false, error: 'No translation found' };
         }
     } catch (error) {
-        console.error('Microsoft Translator error:', error);
+        console.error('Microsoft Translator failed');
         return { success: false, error: 'Translation failed' };
     }
 }
@@ -111,7 +117,7 @@ async function translateWithOpenAI(word, sentence, targetLang, apiKey, model = '
             return { success: false, error: 'No translation found' };
         }
     } catch (error) {
-        console.error('OpenAI error:', error);
+        console.error('OpenAI failed');
         return { success: false, error: 'Translation failed' };
     }
 }
@@ -197,15 +203,18 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             snapshot.sourceBindingError = binding.error;
         }
 
-        storeSelectionSnapshot(snapshot)
-            .catch((error) => safeError("Failed to store ephemeral selection", error));
-        
-        sendResponse({ success: true });
+        queueSelection(() => chrome.storage.session.set({ [SELECTION_STORAGE_KEY]: snapshot }))
+            .then(() => sendResponse({ success: true }))
+            .catch(() => sendResponse({ success: false, error: 'selection_store_failed' }));
         return true;
     }
 
     if (validation.action === 'consumeSelectionSnapshot') {
-        consumeSelectionSnapshot()
+        if (sender.url !== chrome.runtime.getURL('html/sidebar.html') || !Number.isInteger(request.tabId)) {
+            sendResponse({ success: false, error: 'invalid_selection_consumer' });
+            return false;
+        }
+        queueSelection(() => consumeSelectionSnapshot(request.tabId))
             .then((snapshot) => sendResponse({ success: true, selection: snapshot }))
             .catch((error) => {
                 safeError("Failed to consume selection snapshot", error);
@@ -355,22 +364,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return true;
 });
 
-async function storeSelectionSnapshot(snapshot) {
-    latestSelectionSnapshot = snapshot;
-    if (chrome.storage?.session) {
-        await chrome.storage.session.set({ [SELECTION_STORAGE_KEY]: snapshot });
-    }
-}
-
-async function consumeSelectionSnapshot() {
-    let snapshot = latestSelectionSnapshot;
-    if (chrome.storage?.session) {
-        const result = await chrome.storage.session.get(SELECTION_STORAGE_KEY);
-        snapshot = result?.[SELECTION_STORAGE_KEY] || snapshot;
-        await chrome.storage.session.remove(SELECTION_STORAGE_KEY);
-    }
-    latestSelectionSnapshot = null;
-    return isSelectionFresh(snapshot) ? snapshot : null;
+async function consumeSelectionSnapshot(tabId) {
+    const stored = await chrome.storage.session.get(SELECTION_STORAGE_KEY);
+    const snapshot = stored[SELECTION_STORAGE_KEY];
+    if (!snapshot) return null;
+    const fresh = isSelectionFresh(snapshot);
+    if (fresh && snapshot.tabId !== tabId) return null;
+    await chrome.storage.session.remove(SELECTION_STORAGE_KEY);
+    return fresh ? snapshot : null;
 }
 
 function restrictTrustedStorageAccess() {
