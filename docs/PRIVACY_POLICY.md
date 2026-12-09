@@ -24,10 +24,10 @@ Chrome Translator is a browser extension that provides translation services thro
 
 ### 2000NL Connect
 
-When you request a dictionary lookup or phrase translation, Pontix sends your selected text and surrounding sentence to 2000NL under your account. For phrase translation, 2000NL can use its configured translation provider and cache the result for your account. Pontix stores the Connect session in local extension storage. You can disconnect in the side panel.
+Searching the dictionary or examples sends the selection and source language to 2000NL. Dictionary lookup, contextual translation and card generation can also send the surrounding sentence. Translation uses the target language from your account and may use a provider and account-specific cache on 2000NL. Generating a card shows a preview. Saving a card writes to your dictionary. Explicit learning actions can send the selected form and source metadata, including the page address and selection location, and update your account. Pontix keeps the Connect session in trusted local extension storage. You can disconnect in the side panel.
 
 ### Translation APIs
-When you request translations, your selected text is sent to your chosen translation provider:
+When you enable automatic personal providers, the configured translation blocks send the selection to their respective providers. Some providers also receive the surrounding sentence:
 - Google Translate
 - DeepL
 - Microsoft Translator

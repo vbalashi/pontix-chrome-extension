@@ -62,6 +62,8 @@ test.each([
     { action: 'disconnect2000nl' },
     { action: 'get2000nlSession' },
     { action: 'platformLookup', query: 'huis' },
+    { action: 'platformSearch', query: 'huis', languageCode: 'nl' },
+    { action: 'platformCardDraft', text: 'huis', languageCode: 'nl', contextText: 'dit huis' },
     { action: 'platformTextTranslation', text: 'een huis' },
     { action: 'platformAction', platformAction: 'start-learning' },
 ])('requires a versioned top-level panel sender for $action', fields => {
@@ -82,6 +84,10 @@ test.each([
     { action: 'platformLookup', query: ' ' },
     { action: 'platformLookup', query: 'x'.repeat(2001) },
     { action: 'platformTextTranslation', text: 10 },
+    { action: 'platformSearch', query: 'huis', languageCode: 'invalid' },
+    { action: 'platformCardAction', entryId: 'fixture', operation: 'delete' },
+    { action: 'platformSaveDraft', draft: { headword: 'huis' } },
+    { action: 'platformCardDraft', text: 'huis' },
     { action: 'platformTextTranslation', text: 'huis', contextText: 'x'.repeat(4001) },
     { action: 'platformTextTranslation', text: 'huis', targetLanguageCode: 'not/a/language' },
 ])('rejects invalid $action input before network work', payload => {

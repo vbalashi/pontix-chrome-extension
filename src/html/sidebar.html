@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Translator Sidebar</title>
+    <title>Pontix</title>
     <link rel="stylesheet" href="../styles/sidebar.css">
 </head>
 <body>
@@ -11,7 +11,88 @@
         <!-- Main page -->
         <div class="page main-page" id="main-page">
             <div class="page-header">
-                <div class="profile-controls">
+                <label class="source-language-picker">
+                    <span class="icon icon-globe" aria-hidden="true"></span>
+                    <span class="sr-only">Source language</span>
+                    <select id="source-language">
+                        <option value="auto">Auto-detect</option>
+                        <option value="nl" selected>Dutch</option>
+                        <option value="en">English</option>
+                        <option value="de">German</option>
+                        <option value="fr">French</option>
+                        <option value="es">Spanish</option>
+                        <option value="it">Italian</option>
+                        <option value="pt">Portuguese</option>
+                        <option value="ru">Russian</option>
+                        <option value="uk">Ukrainian</option>
+                    </select>
+                    <span class="icon icon-chevron-down" aria-hidden="true"></span>
+                </label>
+                <button class="global-settings-button" id="global-settings-button" title="Settings" aria-label="Settings">
+                    <span class="icon icon-settings" aria-hidden="true"></span>
+                </button>
+            </div>
+
+            <div class="page-content">
+                <p id="source-language-status" class="language-status" role="status"></p>
+                <section class="selected-word-container" aria-label="Selected text and sentence">
+                    <p class="selection-label">From the page</p>
+                    <div class="selected-text selection-placeholder" id="selection">Select a word or phrase</div>
+                    <div class="context-sentence" id="sentence"></div>
+                </section>
+
+                <div class="sources-heading">
+                    <h1>Sources</h1>
+                    <button class="text-button" type="button" data-open-settings>Configure</button>
+                </div>
+
+                <section id="connect-panel" aria-label="2000NL dictionary and translation">
+                    <header class="source-card-header">
+                        <h2><span class="icon icon-book" aria-hidden="true"></span>2000NL</h2>
+                        <span class="source-kind">No separate key</span>
+                    </header>
+                    <div class="connect-account">
+                        <p id="connect-status" role="status">Checking connection…</p>
+                        <button class="secondary-button" id="connect-sign-in" disabled>Sign in to 2000NL</button>
+                        <button class="text-button" id="connect-sign-out" hidden>Disconnect</button>
+                    </div>
+                    <div id="connect-result" role="status" aria-live="polite"></div>
+                    <div class="connect-actions">
+                        <button class="primary-button" id="connect-lookup" disabled>Dictionary lookup</button>
+                        <button class="secondary-button" id="connect-translate" disabled>Translate with context</button>
+                        <button class="text-button" id="connect-search" disabled>Find examples</button>
+                        <button class="text-button" id="connect-generate" disabled>Generate card</button>
+                    </div>
+                    <p class="connect-help">Requests use your selection and its sentence. Learning actions may also include the page source.</p>
+                    <p id="connect-language-hint" class="connect-help" hidden>Choose a source language for dictionary lookup, examples and card generation.</p>
+                </section>
+
+                <div id="personal-providers" hidden>
+                    <div id="translations-container"></div>
+                    <div class="add-translation-container">
+                        <button id="add-translation-button">+ Add source</button>
+                    </div>
+                </div>
+                <button type="button" id="configure-sources" class="text-button" data-open-settings>+ Configure personal sources</button>
+            </div>
+        </div>
+
+        <!-- Settings page -->
+        <div class="page settings-page" id="settings-page" inert>
+            <div class="page-header">
+                <button class="back-button" aria-label="Back to sources" id="back-button" title="Back">
+                    <span class="icon icon-back" aria-hidden="true"></span>
+                </button>
+                <h1 class="page-title">Settings</h1>
+
+            </div>
+
+            <div class="page-content">
+                <h2 class="settings-heading">Workspace</h2>
+                <details class="settings-group profile-management-section">
+                    <summary><span class="settings-icon icon icon-folder" aria-hidden="true"></span><span class="settings-row-label">Profiles<small>Load and save your workspace</small></span><span class="icon icon-next" aria-hidden="true"></span></summary>
+                    <div class="settings-group-content">
+                    <div class="profile-controls">
                     <select class="profile-dropdown" id="profile-dropdown" title="Select profile">
                         <option value="" disabled selected>Select profile</option>
                         <option value="__create_new__">Create new...</option>
@@ -19,70 +100,102 @@
                     <button class="profile-button load-button" id="load-profile-button" title="Load profile">Load</button>
                     <button class="profile-button save-button" id="save-profile-button" title="Save profile">Save</button>
                 </div>
-                <div class="auth-status" id="auth-status">
+<div class="profiles-list" id="profiles-list">
+                        <!-- Profiles will be dynamically populated -->
+                    </div>
+                    <div class="profile-actions">
+                        <button id="create-profile-button" class="secondary-button">Create New Profile</button>
+                    </div>
+                    </div>
+                </details>
+                <details class="settings-group provider-settings-section">
+                    <summary><span class="settings-icon icon icon-layers" aria-hidden="true"></span><span class="settings-row-label">Sources and translation<small>Personal providers and API keys</small></span><span class="icon icon-next" aria-hidden="true"></span></summary>
+                    <div class="settings-group-content">
+                    <label class="personal-opt-in">
+                        <input type="checkbox" id="personal-enabled">
+                        Automatically translate selections with my personal providers
+                    </label>
+                    <p class="input-help">When enabled, each provider in your panel receives the selection automatically. This works alongside 2000NL.</p>
+<div class="provider-setting" data-provider="google">
+                        <div class="provider-enable">
+                            <input type="checkbox" id="enable-google" checked>
+                            <label for="enable-google">Google Translate</label>
+                        </div>
+                        <div class="api-key-field hidden">
+                            <label for="google-api-key">API Key:</label>
+                            <input type="password" id="google-api-key" placeholder="Enter API key">
+                        </div>
+                    </div>
+                    <div class="provider-setting" data-provider="deepl">
+                        <div class="provider-enable">
+                            <input type="checkbox" id="enable-deepl">
+                            <label for="enable-deepl">DeepL</label>
+                        </div>
+                        <div class="api-key-field">
+                            <label for="deepl-api-key">API Key:</label>
+                            <input type="password" id="deepl-api-key" placeholder="Enter API key">
+                        </div>
+                    </div>
+                    <div class="provider-setting" data-provider="microsoft">
+                        <div class="provider-enable">
+                            <input type="checkbox" id="enable-microsoft">
+                            <label for="enable-microsoft">Microsoft Translator</label>
+                        </div>
+                        <div class="api-key-field">
+                            <label for="microsoft-api-key">API Key:</label>
+                            <input type="password" id="microsoft-api-key" placeholder="Enter API key">
+                        </div>
+                    </div>
+                    <div class="provider-setting" data-provider="yandex">
+                        <div class="provider-enable">
+                            <input type="checkbox" id="enable-yandex">
+                            <label for="enable-yandex">Yandex Translate</label>
+                        </div>
+                        <div class="api-key-field">
+                            <label for="yandex-api-key">API Key:</label>
+                            <input type="password" id="yandex-api-key" placeholder="Enter API key">
+                        </div>
+                    </div>
+                    <div class="provider-setting" data-provider="openai">
+                        <div class="provider-enable">
+                            <input type="checkbox" id="enable-openai">
+                            <label for="enable-openai">OpenAI</label>
+                        </div>
+                        <div class="api-key-field">
+                            <label for="openai-api-key">API Key:</label>
+                            <input type="password" id="openai-api-key" placeholder="Enter API key">
+                        </div>
+                    </div>
+                    <div class="provider-setting" data-provider="claude">
+                        <div class="provider-enable">
+                            <input type="checkbox" id="enable-claude">
+                            <label for="enable-claude">Claude</label>
+                        </div>
+                        <div class="api-key-field">
+                            <label for="claude-api-key">API Key:</label>
+                            <input type="password" id="claude-api-key" placeholder="Enter API key">
+                        </div>
+                    </div>
+                    <div class="provider-setting" data-provider="gemini">
+                        <div class="provider-enable">
+                            <input type="checkbox" id="enable-gemini">
+                            <label for="enable-gemini">Gemini</label>
+                        </div>
+                        <div class="api-key-field">
+                            <label for="gemini-api-key">API Key:</label>
+                            <input type="password" id="gemini-api-key" placeholder="Enter API key">
+                        </div>
+                    </div>
+                    </div>
+                </details>
+                <h2 class="settings-heading">Application</h2>
+                <details class="settings-group cloud-sync-section">
+                    <summary><span class="settings-icon icon icon-account" aria-hidden="true"></span><span class="settings-row-label">Pontix cloud sync<small>Sync profiles and preferences</small></span><span class="icon icon-next" aria-hidden="true"></span></summary>
+                    <div class="settings-group-content">
+                    <div class="auth-status" id="auth-status">
                     <span class="sync-indicator" id="sync-indicator">Local</span>
                 </div>
-                <button class="global-settings-button" id="global-settings-button" title="Settings">
-                    <svg width="20" height="20" viewBox="0 0 24 24">
-                        <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>
-                    </svg>
-                </button>
-            </div>
-
-            <div class="page-content">
-                <div class="service-picker">
-                    <label for="translation-service">Translation service</label>
-                    <select id="translation-service">
-                        <option value="2000nl">2000NL</option>
-                        <option value="personal">Personal providers (automatic)</option>
-                    </select>
-                </div>
-
-                <div class="selected-word-container">
-                    <div class="selected-text" id="selection">Select text to translate</div>
-                    <div class="context-sentence" id="sentence"></div>
-                </div>
-
-                <section id="connect-panel" aria-label="2000NL dictionary and translation">
-                    <div class="connect-account">
-                        <p id="connect-status" role="status">Checking 2000NL connection…</p>
-                        <button class="secondary-button" id="connect-sign-in" disabled>Sign in to 2000NL</button>
-                        <button class="secondary-button" id="connect-sign-out" hidden>Disconnect</button>
-                    </div>
-                    <div class="connect-actions">
-                        <button class="primary-button" id="connect-lookup" disabled>Look up Dutch word</button>
-                        <button class="primary-button" id="connect-translate" disabled>Translate with context</button>
-                    </div>
-                    <p class="connect-help">Choose an action to send the selection and its sentence to 2000NL.</p>
-                    <div id="connect-result" role="status" aria-live="polite"></div>
-                </section>
-
-                <div id="personal-providers" hidden>
-                    <div id="translations-container"></div>
-                    <div class="add-translation-container">
-                        <button id="add-translation-button">+ Add another translation</button>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Settings page -->
-        <div class="page settings-page" id="settings-page" inert>
-            <div class="page-header">
-                <button class="back-button" id="back-button" title="Back">
-                    <svg width="20" height="20" viewBox="0 0 24 24">
-                        <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/>
-                    </svg>
-                </button>
-                <h1 class="page-title">Settings</h1>
-                <div class="header-spacer"></div>
-            </div>
-
-            <div class="page-content">
-                <!-- Cloud Sync Section -->
-                <div class="cloud-sync-section">
-                    <h3>Cloud Sync</h3>
-                    <div class="auth-container" id="auth-container">
+<div class="auth-container" id="auth-container">
                         <!-- Local Mode State -->
                         <div class="auth-local-mode hidden" id="auth-local-mode">
                             <p class="auth-description">🔧 Extension running in local mode. Enable cloud sync to save settings and profiles across devices.</p>
@@ -90,7 +203,7 @@
                                 <button id="enable-cloud-sync-button" class="primary-button">Enable Cloud Sync</button>
                             </div>
                             <div class="auth-alternative">
-                                <span style="font-size: 12px; color: #666;">
+                                <span class="input-help">
                                     Cloud features use the bundled Supabase library for secure data sync.
                                 </span>
                             </div>
@@ -202,20 +315,11 @@
                             <div class="sync-message" id="sync-message"></div>
                         </div>
                     </div>
-                </div>
-
-                <div class="profile-management-section">
-                    <h3>Profile Management</h3>
-                    <div class="profiles-list" id="profiles-list">
-                        <!-- Profiles will be dynamically populated -->
                     </div>
-                    <div class="profile-actions">
-                        <button id="create-profile-button" class="secondary-button">Create New Profile</button>
-                    </div>
-                </div>
-
-                <div class="general-settings-section">
-                    <h3>General Settings</h3>
+                </details>
+                <details class="settings-group general-settings-section">
+                    <summary><span class="settings-icon icon icon-moon" aria-hidden="true"></span><span class="settings-row-label">Appearance and behavior<small>Theme and selection preferences</small></span><span class="icon icon-next" aria-hidden="true"></span></summary>
+                    <div class="settings-group-content">
                     <div class="setting-row">
                         <div class="theme-selector">
                             <label for="theme-select">Theme:</label>
@@ -237,9 +341,8 @@
                     <div class="setting-row">
                         <div class="checkbox-container">
                             <input type="checkbox" id="debug-selection">
-                            <label for="debug-selection">Show debug selection</label>
+                            <label for="debug-selection">Show full context sentence</label>
                         </div>
-                        <span class="input-help">Display selected text and context sentence for debugging</span>
                     </div>
                     <div class="setting-row">
                         <div class="checkbox-container">
@@ -248,91 +351,18 @@
                         </div>
                         <span class="input-help">Unchecked: Overlay mode (default) | Checked: Shift page mode</span>
                     </div>
-                </div>
-                
-                <div class="provider-settings-section">
-                    <h3>Translation Services</h3>
-                    <div class="provider-setting" data-provider="google">
-                        <div class="provider-enable">
-                            <input type="checkbox" id="enable-google" checked>
-                            <label for="enable-google">Google Translate</label>
-                        </div>
-                        <div class="api-key-field hidden">
-                            <label for="google-api-key">API Key:</label>
-                            <input type="password" id="google-api-key" placeholder="Enter API key">
-                        </div>
                     </div>
-                    <div class="provider-setting" data-provider="deepl">
-                        <div class="provider-enable">
-                            <input type="checkbox" id="enable-deepl">
-                            <label for="enable-deepl">DeepL</label>
-                        </div>
-                        <div class="api-key-field">
-                            <label for="deepl-api-key">API Key:</label>
-                            <input type="password" id="deepl-api-key" placeholder="Enter API key">
-                        </div>
-                    </div>
-                    <div class="provider-setting" data-provider="microsoft">
-                        <div class="provider-enable">
-                            <input type="checkbox" id="enable-microsoft">
-                            <label for="enable-microsoft">Microsoft Translator</label>
-                        </div>
-                        <div class="api-key-field">
-                            <label for="microsoft-api-key">API Key:</label>
-                            <input type="password" id="microsoft-api-key" placeholder="Enter API key">
-                        </div>
-                    </div>
-                    <div class="provider-setting" data-provider="yandex">
-                        <div class="provider-enable">
-                            <input type="checkbox" id="enable-yandex">
-                            <label for="enable-yandex">Yandex Translate</label>
-                        </div>
-                        <div class="api-key-field">
-                            <label for="yandex-api-key">API Key:</label>
-                            <input type="password" id="yandex-api-key" placeholder="Enter API key">
-                        </div>
-                    </div>
-                    <div class="provider-setting" data-provider="openai">
-                        <div class="provider-enable">
-                            <input type="checkbox" id="enable-openai">
-                            <label for="enable-openai">OpenAI</label>
-                        </div>
-                        <div class="api-key-field">
-                            <label for="openai-api-key">API Key:</label>
-                            <input type="password" id="openai-api-key" placeholder="Enter API key">
-                        </div>
-                    </div>
-                    <div class="provider-setting" data-provider="claude">
-                        <div class="provider-enable">
-                            <input type="checkbox" id="enable-claude">
-                            <label for="enable-claude">Claude</label>
-                        </div>
-                        <div class="api-key-field">
-                            <label for="claude-api-key">API Key:</label>
-                            <input type="password" id="claude-api-key" placeholder="Enter API key">
-                        </div>
-                    </div>
-                    <div class="provider-setting" data-provider="gemini">
-                        <div class="provider-enable">
-                            <input type="checkbox" id="enable-gemini">
-                            <label for="enable-gemini">Gemini</label>
-                        </div>
-                        <div class="api-key-field">
-                            <label for="gemini-api-key">API Key:</label>
-                            <input type="password" id="gemini-api-key" placeholder="Enter API key">
-                        </div>
-                    </div>
-                </div>
-                
-                <div class="security-section">
-                    <h3>Security</h3>
+                </details>
+                <details class="settings-group security-section">
+                    <summary><span class="settings-icon icon icon-shield" aria-hidden="true"></span><span class="settings-row-label">Key security<small>Audit provider key storage</small></span><span class="icon icon-next" aria-hidden="true"></span></summary>
+                    <div class="settings-group-content">
                     <div class="security-actions">
                         <button id="audit-security" class="secondary-button">🔍 Audit Database Security</button>
                         <button id="cleanup-plaintext" class="secondary-button">🧹 Clean Plaintext API Keys</button>
                     </div>
                     <div class="security-message" id="security-message" style="display: none;"></div>
-                </div>
-
+                    </div>
+                </details>
                 <div class="settings-actions">
                     <button id="save-settings">Save Settings</button>
                     <button id="update-languages-models" class="secondary-button">Update Languages & Models</button>

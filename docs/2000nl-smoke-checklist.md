@@ -14,7 +14,7 @@ CHROME_BINARY="/path/to/chrome" node tests/smoke/connect-panel.cjs
 
 If Playwright is installed outside this repository, set `NODE_PATH` to its
 parent `node_modules` directory. The test uses a temporary Chrome profile and
-a local HTTPS fixture for consent, token exchange, lookup and translation.
+local HTTPS fixtures for consent, token exchange, source-language lookup, examples, card actions, and account and personal-provider translation.
 The following checks cover an installation against a registered live client.
 
 ## Prerequisites
@@ -55,8 +55,7 @@ The following checks cover an installation against a registered live client.
      response can require polling. Verify the panel displays the account-language
      translation without prompting for a provider key.
    - Reopen the panel and repeat a request. Verify the same session is used
-     without another consent prompt. Select personal providers to check access
-     to the existing translation boxes.
+     without another consent prompt. Enable automatic personal providers in Settings and verify that the dictionary and the configured translation blocks remain available together.
 
 4. Explicit learning action
    - Submit `platformAction` for an available card action.
