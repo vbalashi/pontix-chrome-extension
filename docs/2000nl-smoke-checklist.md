@@ -20,10 +20,10 @@ The following checks cover an installation against a registered live client.
 ## Prerequisites
 
 - Pontix is loaded from the generated `build/` directory.
-- The shipped build requests the active 2000NL Connected Client `pontix_chrome`. Register the stable Chrome extension ID used for this installation. An unpacked build in a different directory can receive a different ID.
+- The shipped build requests the active 2000NL Connected Client `pontix_chrome`. The manifest contains the public key for the Pontix Chrome Web Store item, so unpacked builds also use extension ID `ofmhmmhipihfilncknbacapjhdfhjnhn`. Verify this ID in Chrome before approving access.
 - The registration includes:
   - redirect URI from `chrome.identity.getRedirectURL()`;
-  - origin `chrome-extension://<extension-id>`;
+  - origin `chrome-extension://ofmhmmhipihfilncknbacapjhdfhjnhn`;
   - scopes `platform:read platform:write offline_access`.
 - The extension origin is allowed by the Connect and Platform endpoints. The public metadata request to `/api/connect/clients/pontix_chrome` with the exact `redirect_uri` and space-separated `scope` should return HTTP 200. An `invalid_client` response requires the registration owner to check client status.
 - The tester can sign in to 2000NL and approve Connect consent. Set a target translation language on the test account.

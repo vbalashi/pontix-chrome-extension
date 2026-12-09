@@ -92,7 +92,7 @@ Open the Pontix side panel and sign in to 2000NL. Approve access in the 2000NL w
 
 Select a Dutch word and choose dictionary lookup, or select a phrase and choose translation. Pontix sends the selection and its surrounding sentence to 2000NL when you request the operation. Phrase translation uses the target language from your 2000NL account. Both features work without personal provider keys. Choose personal providers to use the existing translation boxes and key settings.
 
-A working installation requires the Chrome extension ID to be registered with 2000NL. See the [Connect smoke checklist](docs/2000nl-smoke-checklist.md) for registration and verification.
+The Chrome Web Store and unpacked builds use the registered extension ID `ofmhmmhipihfilncknbacapjhdfhjnhn`. If you used an earlier unpacked build with a different ID, Chrome keeps its settings under that earlier ID. See the [Connect smoke checklist](docs/2000nl-smoke-checklist.md) for registration and verification.
 
 ## Permissions
 

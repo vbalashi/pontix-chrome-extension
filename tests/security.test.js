@@ -87,3 +87,14 @@ test.each([
 ])('rejects invalid $action input before network work', payload => {
     expect(validateInternalMessage({ version: 1, ...payload }, panel, 'ext').ok).toBe(false);
 });
+
+
+test('the Chrome manifest uses the public key of the registered Pontix store item', () => {
+    const { createHash, createPublicKey } = require('node:crypto');
+    const manifest = require('../src/manifest/manifest.json');
+    const der = Buffer.from(manifest.key, 'base64');
+    expect(createPublicKey({ key: der, format: 'der', type: 'spki' }).type).toBe('public');
+    const id = createHash('sha256').update(der).digest('hex').slice(0, 32)
+        .replace(/[0-9a-f]/g, digit => 'abcdefghijklmnop'[parseInt(digit, 16)]);
+    expect(id).toBe('ofmhmmhipihfilncknbacapjhdfhjnhn');
+});
