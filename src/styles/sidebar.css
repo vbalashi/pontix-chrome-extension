@@ -1370,3 +1370,61 @@ body {
 [data-theme="dark"] ::-webkit-scrollbar-thumb:hover {
     background: var(--border-tertiary);
 }
+
+.service-picker, .connect-account, .connect-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.service-picker, .connect-account {
+    justify-content: space-between;
+    margin-bottom: 14px;
+}
+
+.service-picker label {
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.service-picker select {
+    max-width: 100%;
+    padding: 6px;
+    border-radius: 6px;
+    color: var(--text-primary);
+    background-color: var(--bg-secondary);
+    border: 1px solid var(--border-secondary);
+}
+
+#connect-panel {
+    padding: 14px;
+    border: 1px solid var(--border-primary);
+    border-radius: 8px;
+    background-color: var(--bg-secondary);
+}
+
+#connect-status, .connect-help {
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.connect-help, #connect-result:not(:empty) {
+    margin-top: 12px;
+}
+
+#connect-result {
+    overflow-wrap: anywhere;
+    line-height: 1.45;
+}
+
+.connect-entry + .connect-entry {
+    border-top: 1px solid var(--border-primary);
+    padding-top: 8px;
+    margin-top: 8px;
+}
+
+.connect-entry small {
+    margin-left: 6px;
+    color: var(--text-secondary);
+}

@@ -113,7 +113,6 @@ let syncRetryCount = 0;
 const MAX_SYNC_RETRIES = 3;
 const SYNC_COOLDOWN_MS = 5000; // 5 seconds between sync attempts
 const SYNC_RETRY_DELAY = [1000, 2000, 5000]; // Exponential backoff delays
-const SELECTION_STORAGE_KEY = 'sidePanel_textSelected';
 const SECRET_STORAGE_KEY = 'translatorSecrets';
 
 // OTP state management
@@ -241,6 +240,7 @@ let currentWord = "";
 let currentSentence = "";
 let translationBoxes = [];
 let translationBoxCounter = 0;
+let boxLayoutRevision = 0;
 
 // Provider display names
 const providerNames = {
@@ -2182,7 +2182,15 @@ window.testGemini = testGemini;
 window.testPersistence = testPersistence;
 
 // Initialize the sidebar
-function initializeSidebar() {
+const connectedPanel = createConnectedPanel(() => {
+    updateDebugSelectionVisibility();
+    clearTimeout(translationDebounceTimer);
+    translationDebounceTimer = null;
+    geminiRequestQueue.length = 0;
+    if (connectedPanel.personalProvidersEnabled()) restoreTranslationBoxes();
+});
+
+async function initializeSidebar() {
     console.log('=== SIDEBAR INITIALIZATION START ===');
     console.log('DOM loaded, starting sidebar initialization...');
     console.log('Running in iframe context:', window !== window.top);
@@ -2199,6 +2207,8 @@ function initializeSidebar() {
     console.log('🔧 Debug functions available: forceRefreshDropdowns, debugTranslator, testGemini');
     
     try {
+        await connectedPanel.initialize();
+
         // Setup event listeners first
         console.log('Setting up event listeners...');
         setupEventListeners();
@@ -2216,6 +2226,7 @@ function initializeSidebar() {
         
         // Immediately start fetching Google languages if needed (for initialization)
         setTimeout(async () => {
+            if (!connectedPanel.personalProvidersEnabled()) return;
             const googleLanguages = dynamicData.supportedLanguages.google || [];
             if (googleLanguages.length <= 7) {
                 console.log('🔄 Force-fetching Google languages during initialization...');
@@ -2315,13 +2326,10 @@ function initializeSidebar() {
             }
         }
         
-        // Check for an ephemeral text selection on startup
-        setTimeout(() => {
-            consumeEphemeralSelection().catch((error) => {
-                console.error('Error checking for existing text selection:', error);
-            });
-        }, 100);
-        
+        observePanelSelections(chrome, displaySelection).catch(() => {
+            console.error('Could not observe page selections');
+        });
+
         console.log('=== SIDEBAR INITIALIZATION COMPLETE ===');
     } catch (error) {
         console.error('=== SIDEBAR INITIALIZATION FAILED ===');
@@ -2494,21 +2502,6 @@ function redactSettingsForLog(value) {
     };
 }
 
-async function consumeEphemeralSelection() {
-    if (!chrome?.runtime?.sendMessage) return;
-    const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!Number.isInteger(activeTab?.id)) return;
-    const response = await chrome.runtime.sendMessage({
-        version: 1,
-        tabId: activeTab.id,
-        action: 'consumeSelectionSnapshot',
-        requestId: `sidebar-${Date.now()}`
-    });
-    if (response?.success && response.selection) {
-        displaySelection(response.selection);
-    }
-}
-
 // Save current translation boxes layout
 function saveTranslationBoxesLayout() {
     const boxes = document.querySelectorAll('.translation-box');
@@ -2579,6 +2572,7 @@ function saveTranslationBoxesLayout() {
 
 // Restore translation boxes from settings
 function restoreTranslationBoxes() {
+    boxLayoutRevision++;
     console.log('RestoreTranslationBoxes: Restoring boxes from settings...');
     console.log('RestoreTranslationBoxes: Settings boxes:', settings.translationBoxes);
     
@@ -2682,7 +2676,7 @@ function updateSettingsUI() {
 function updateDebugSelectionVisibility() {
     const selectedWordContainer = document.querySelector('.selected-word-container');
     if (selectedWordContainer) {
-        if (settings.debugSelection) {
+        if (!connectedPanel.personalProvidersEnabled() || settings.debugSelection) {
             selectedWordContainer.style.display = 'block';
         } else {
             selectedWordContainer.style.display = 'none';
@@ -3250,11 +3244,7 @@ function setupEventListeners() {
         });
     }
     
-    chrome.storage.onChanged.addListener((changes, namespace) => {
-        if (namespace === 'session' && changes[SELECTION_STORAGE_KEY]?.newValue) {
-            consumeEphemeralSelection().catch(() => console.error('Failed to consume selection'));
-        }
-    });
+
 }
 
 function displaySelection(snapshot) {
@@ -3262,7 +3252,8 @@ function displaySelection(snapshot) {
     currentSentence = snapshot.sentence || '';
     if (selectionElement) selectionElement.textContent = snapshot.error || currentWord || 'Select text to translate';
     if (sentenceElement) sentenceElement.textContent = currentSentence;
-    if (currentWord && !snapshot.error) debouncedTranslateAllBoxes();
+    connectedPanel.setSelection(snapshot.error ? '' : currentWord, currentSentence);
+    if (currentWord && !snapshot.error && connectedPanel.personalProvidersEnabled()) debouncedTranslateAllBoxes();
 }
 
 // Translate all visible translation boxes
@@ -3398,12 +3389,14 @@ function handleTranslationsContainerChange(event) {
 function addTranslationBox(provider, targetLang, model = null) {
     if (!translationsContainer) return;
     
-    translationBoxCounter++;
+    const boxId = ++translationBoxCounter;
+    const layout = boxLayoutRevision;
     
     // Automatically fetch languages and models for any provider if needed
     const setupBoxWithData = async () => {
         // Ensure all necessary data is available for this provider
         await ensureProviderDataAvailable(provider);
+        if (layout !== boxLayoutRevision) return;
         
         const getModelSelectorHTML = (provider) => {
             const aiProviders = ['openai', 'claude', 'gemini'];
@@ -3414,8 +3407,8 @@ function addTranslationBox(provider, targetLang, model = null) {
             if (providerModels.length === 0) {
                 return `
                     <div class="model-selector">
-                        <label for="model-select-${translationBoxCounter}">Model:</label>
-                        <select class="model-select" id="model-select-${translationBoxCounter}" disabled>
+                        <label for="model-select-${boxId}">Model:</label>
+                        <select class="model-select" id="model-select-${boxId}" disabled>
                             <option value="" selected>⚠️ Unable to fetch models - check API key</option>
                         </select>
                     </div>
@@ -3426,8 +3419,8 @@ function addTranslationBox(provider, targetLang, model = null) {
             
             return `
                 <div class="model-selector">
-                    <label for="model-select-${translationBoxCounter}">Model:</label>
-                    <select class="model-select" id="model-select-${translationBoxCounter}">
+                    <label for="model-select-${boxId}">Model:</label>
+                    <select class="model-select" id="model-select-${boxId}">
                         ${providerModels.map(m => `<option value="${m}" ${m === selectedModel ? 'selected' : ''}>${m}</option>`).join('')}
                     </select>
                 </div>
@@ -3473,14 +3466,14 @@ function addTranslationBox(provider, targetLang, model = null) {
             </div>
             <div class="provider-settings" style="display: none;">
                 <div class="provider-selector">
-                    <label for="provider-select-${translationBoxCounter}">Provider:</label>
-                    <select class="provider-select" id="provider-select-${translationBoxCounter}">
+                    <label for="provider-select-${boxId}">Provider:</label>
+                    <select class="provider-select" id="provider-select-${boxId}">
                         ${generateProviderOptions(provider)}
                     </select>
                 </div>
                 <div class="language-selector">
-                    <label for="language-select-${translationBoxCounter}">Target Language:</label>
-                    <select class="language-select" id="language-select-${translationBoxCounter}">
+                    <label for="language-select-${boxId}">Target Language:</label>
+                    <select class="language-select" id="language-select-${boxId}">
                         ${generateLanguageOptions(provider, targetLang)}
                     </select>
                 </div>
@@ -3531,6 +3524,7 @@ function addTranslationBox(provider, targetLang, model = null) {
 
 // Ensure provider data (languages and models) is available
 async function ensureProviderDataAvailable(provider) {
+    if (!connectedPanel.personalProvidersEnabled()) return;
     console.log(`🔄 Ensuring data is available for provider: ${provider}`);
     
     const promises = [];
@@ -3839,7 +3833,7 @@ function getFirstEnabledProvider() {
 
 // Translate text using specified provider
 function translateText(boxElement, provider, targetLang) {
-    if (!currentWord) return;
+    if (!currentWord || !connectedPanel.personalProvidersEnabled()) return;
     
     
     const contentElement = boxElement.querySelector('.translation-content');

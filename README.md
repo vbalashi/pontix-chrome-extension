@@ -86,6 +86,14 @@ npm run build    # Build Supabase client
 3. Click "Load unpacked"
 4. Select the `build/` directory
 
+### Use your 2000NL account
+
+Open the Pontix side panel and sign in to 2000NL. Approve access in the 2000NL window. Pontix reuses that session when you reopen the panel. You can disconnect from the panel.
+
+Select a Dutch word and choose dictionary lookup, or select a phrase and choose translation. Pontix sends the selection and its surrounding sentence to 2000NL when you request the operation. Phrase translation uses the target language from your 2000NL account. Both features work without personal provider keys. Choose personal providers to use the existing translation boxes and key settings.
+
+The Chrome Web Store and unpacked builds use the registered extension ID `ofmhmmhipihfilncknbacapjhdfhjnhn`. If you used an earlier unpacked build with a different ID, Chrome keeps its settings under that earlier ID. See the [Connect smoke checklist](docs/2000nl-smoke-checklist.md) for registration and verification.
+
 ## Permissions
 
 The extension requires host permissions for translation APIs as well as Google

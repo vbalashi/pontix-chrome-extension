@@ -1,6 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Pontix",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAy5gKpREm/O/imyTvz43P6cWMXYadTfcdFxzho+P1uw68qNKETkhIbG+c4H9sotzOHI57ovnEqZbgKj4tI60ZbmcdpZLjBx/iYXI536ELuPXtHArdPLQXOWwiQYhJ6vwUtHy8uxG0YvgyfCdNTw4ItR+VF9k+oJEq8NMZPogFM7WmVinX18Y3YV0teQeu1zWrMDEd+8c0xCWceVPg/wiO5j6Jl4+Dyjid0z5r4ef82ZpIfzKFrvcs7Ppdv3+WjwzBxBlMI1a5r1wWNcwMssqVa6bhxFE/7qd3/pZjrURGAyhkiPdRrKAXOGdIpweaZ8dEOqKGkidMW/pvkyLS07H5nQIDAQAB",
   "version": "1.0",
   "description": "A sidebar translator extension with multiple translation service providers",
   "permissions": [

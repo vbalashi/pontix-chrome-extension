@@ -187,7 +187,7 @@ test('lookup is read-only and refreshes expired sessions before calling platform
     expect(JSON.parse(calls[1].init.body)).toMatchObject({
         query: 'huis',
         languageCode: 'nl',
-        intent: 'pontix-selection',
+        intent: 'dictionary-lookup',
         includeUserState: true,
         includeTranslations: true,
     });

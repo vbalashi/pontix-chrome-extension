@@ -62,23 +62,53 @@ export function isSelectionFresh(snapshot, now = Date.now()) {
     return Boolean(snapshot?.expiresAt && snapshot.expiresAt > now);
 }
 
+const panelCommandFields = new Map([
+    ['connect2000nl', []],
+    ['disconnect2000nl', []],
+    ['get2000nlSession', []],
+    ['platformLookup', ['query', 'languageCode', 'contextText']],
+    ['platformTextTranslation', ['text', 'contextText', 'targetLanguageCode']],
+    ['platformAction', ['sourceBinding', 'clientEventId', 'platformAction', 'learningAction', 'result', 'entryId', 'cardTypeId']],
+]);
+
+function validatePanelCommand(message, sender, runtimeId, action) {
+    if (!runtimeId || sender.id !== runtimeId || sender.url !== `chrome-extension://${runtimeId}/html/sidebar.html` || sender.frameId > 0) {
+        return { ok: false, error: 'invalid_panel_sender' };
+    }
+    const fields = ['version', 'action', 'requestId', ...panelCommandFields.get(action)];
+    if (message.version !== 1 || Object.keys(message).some((key) => !fields.includes(key))) {
+        return { ok: false, error: 'invalid_command' };
+    }
+    if (message.requestId !== undefined && (typeof message.requestId !== 'string' || message.requestId.length > 120)) {
+        return { ok: false, error: 'invalid_request_id' };
+    }
+    if (action === 'platformLookup' || action === 'platformTextTranslation') {
+        const text = action === 'platformLookup' ? message.query : message.text;
+        if (typeof text !== 'string' || !text.trim() || text.length > 2000 ||
+            (message.contextText !== undefined && (typeof message.contextText !== 'string' || message.contextText.length > 4000))) {
+            return { ok: false, error: 'invalid_selection' };
+        }
+        const language = action === 'platformLookup' ? message.languageCode : message.targetLanguageCode;
+        if (language !== undefined && (typeof language !== 'string' || !/^[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,3}$/i.test(language))) {
+            return { ok: false, error: 'invalid_language' };
+        }
+    }
+    return { ok: true, action };
+}
+
 export function validateInternalMessage(message = {}, sender = {}, runtimeId = '') {
     if (runtimeId && sender.id && sender.id !== runtimeId) {
         return { ok: false, error: 'invalid_sender' };
     }
 
     const action = message.action || message.type;
+    if (panelCommandFields.has(action)) return validatePanelCommand(message, sender, runtimeId, action);
     const allowed = new Set([
         'contentScriptLoaded',
         'textSelected',
         'translate',
         'updateSettings',
         'consumeSelectionSnapshot',
-        'connect2000nl',
-        'disconnect2000nl',
-        'get2000nlSession',
-        'platformLookup',
-        'platformAction',
     ]);
     if (!allowed.has(action)) {
         return { ok: false, error: 'unsupported_action' };

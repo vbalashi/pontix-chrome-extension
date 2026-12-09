@@ -9,7 +9,8 @@ import {
     disconnect2000Nl,
     get2000NlSessionState,
     performPlatformAction,
-    performPlatformLookup,
+    lookupPanelDictionary,
+    translatePlatformText,
     start2000NlConnect,
 } from './platformClient.js';
 import { createSelectionSourceBinding } from './sourceBinding.js';
@@ -228,9 +229,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             identity: chrome.identity,
             storage: chrome.storage?.local,
             fetchImpl: serviceWorkerFetch,
-            clientId: request.clientId,
-            baseUrl: request.baseUrl,
-            interactive: request.interactive,
         })
             .then((result) => sendResponse(result))
             .catch((error) => {
@@ -244,8 +242,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         disconnect2000Nl({
             storage: chrome.storage?.local,
             fetchImpl: serviceWorkerFetch,
-            clientId: request.clientId,
-            baseUrl: request.baseUrl,
         })
             .then((result) => sendResponse(result))
             .catch((error) => {
@@ -265,21 +261,16 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         return true;
     }
 
-    if (validation.action === 'platformLookup') {
-        performPlatformLookup({
-            storage: chrome.storage?.local,
-            fetchImpl: serviceWorkerFetch,
-            baseUrl: request.baseUrl,
-            query: request.query,
-            languageCode: request.languageCode,
-            contextText: request.contextText,
-            intent: request.intent,
-        })
-            .then((result) => sendResponse(result))
-            .catch((error) => {
-                safeError("Failed to run platform lookup", error);
-                sendResponse({ success: false, error: 'platform_lookup_failed' });
-            });
+    if (validation.action === 'platformLookup' || validation.action === 'platformTextTranslation') {
+        const options = { storage: chrome.storage.local, fetchImpl: serviceWorkerFetch };
+        const lookup = validation.action === 'platformLookup';
+        const operation = lookup
+            ? lookupPanelDictionary({ ...options, query: request.query, languageCode: request.languageCode, contextText: request.contextText })
+            : translatePlatformText({ ...options, text: request.text, targetLanguageCode: request.targetLanguageCode, contextText: request.contextText });
+        operation.then(sendResponse).catch(() => sendResponse({
+            success: false,
+            error: lookup ? 'platform_lookup_failed' : 'platform_translation_failed',
+        }));
         return true;
     }
 
@@ -288,8 +279,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             request,
             storage: chrome.storage?.local,
             fetchImpl: serviceWorkerFetch,
-            baseUrl: request.baseUrl,
-            clientId: request.clientId,
         })
             .then((result) => sendResponse(result))
             .catch((error) => {
@@ -389,7 +378,7 @@ function cleanupLegacySecrets() {
 }
 
 function serviceWorkerFetch(url, init) {
-    return fetch(url, init);
+    return fetch(url, { ...init, redirect: 'error' });
 }
 
 function senderSummary(sender) {

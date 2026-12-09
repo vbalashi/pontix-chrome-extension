@@ -10,11 +10,13 @@ Pontix has three extension runtimes:
   mutation credentials.
 - **Service worker** is the trusted boundary for validated messages, ephemeral
   selection transport, provider network calls that require secrets, 2000NL
-  Connect PKCE flow, token refresh/revoke, read-only lookup, and allowlisted
+  Connect PKCE flow, token refresh/revoke, read-only lookup, phrase translation, and allowlisted
   Platform API action calls.
 - **Side panel** owns presentation and explicit user intent. It asks the service
   worker to consume the latest selection or run a defined command. It does not
   construct arbitrary Platform API requests and must not access 2000NL tokens.
+  `connectedPanel.js` owns the Connect controls and the choice between
+  explicit 2000NL requests and automatic translations with personal providers.
 
 ## Identity Boundaries
 
@@ -76,7 +78,7 @@ freeze one explicit action envelope.
 
 `src/scripts/platformClient.js` owns the 2000NL Connect and Platform command
 boundary. It builds PKCE authorize URLs, exchanges and refreshes opaque Connect
-sessions, revokes sessions, performs read-only lookup, and submits explicit
+sessions, revokes sessions, performs read-only lookup and contextual translation, and submits explicit
 learning actions from a frozen source binding. Bearer tokens are attached only
 to allowlisted `https://2000.dilum.io/api/connect/*` and
 `https://2000.dilum.io/api/platform/v1/*` routes.
@@ -91,11 +93,12 @@ This coordination is in-memory within the worker, not a cross-context storage
 lock. A recreated worker restores opaque credentials from local storage; only
 the worker is permitted to initiate these network operations.
 
-Live content-script wiring is intentionally separate from this module while
-`src/scripts/content.js` has unrelated local selection-timing changes. When that
-file is ready, the content script should pass real `Range` offsets and bounded
-context into this module through the service worker instead of using
-`containerText.indexOf(selectedText)`.
+For DOM selections, the content script derives the sentence and character
+offsets from the actual range. The panel sends a bounded selection and sentence
+when the user requests a dictionary entry or a phrase translation. The worker
+calls the corresponding Platform endpoint and returns display fields to the
+panel. Phrase translation uses the account's target language and requires
+`platform:write` for server-side translation work.
 
 ## External Dependencies
 

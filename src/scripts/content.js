@@ -10,7 +10,7 @@ if (window.translatorExtensionLoaded) {
     let maxWordCount = 25; // Default maximum word count for translation
 
     // Selection tracking variables
-    let lastSelection = "";
+    let lastSelection = null;
     let selectionTimeout = null;
     let isMouseDown = false; // Track mouse state
     let mouseUpTimeout = null; // Additional timeout for mouse release
@@ -251,30 +251,27 @@ if (window.translatorExtensionLoaded) {
                 }
             }
 
-            // Expand selection to include complete words
-            if (selectedText && selection.rangeCount > 0) {
-                try {
-                    const expandedText = expandToCompleteWords(selection, selectedText);
-                    if (expandedText && expandedText !== selectedText) {
-                        selectedText = expandedText;
-                    }
-                } catch (e) {
-                    console.log("Word expansion failed, using original selection:", e);
-                }
-            }
-
-            // Skip if no selection or same as last selection
-            if (!selectedText || selectedText === lastSelection) {
-                if (!selectedText && lastSelection) {
-                    // Selection was cleared
-                    sendToSidePanel("", "");
-                    lastSelection = "";
-                }
+            if (!selectedText) {
+                if (lastSelection) sendToSidePanel("", "");
+                lastSelection = null;
                 return;
             }
 
-            // Update tracking variables
-            lastSelection = selectedText;
+            const range = selection.rangeCount ? selection.getRangeAt(0) : null;
+            // Keep the offsets from capture time. A live Range changes as the DOM changes.
+            const startNode = range?.startContainer || focused;
+            const endNode = range?.endContainer || focused;
+            const startOffset = range?.startOffset ?? focused?.selectionStart;
+            const endOffset = range?.endOffset ?? focused?.selectionEnd;
+            if (lastSelection?.text === selectedText &&
+                lastSelection.startNode === startNode && lastSelection.startOffset === startOffset &&
+                lastSelection.endNode === endNode && lastSelection.endOffset === endOffset) {
+                return;
+            }
+
+            lastSelection = { text: selectedText, startNode, startOffset, endNode, endOffset };
+            const capture = captureDomSelection(range, selectedText);
+            selectedText = capture.selectedText;
             lastProcessedTime = currentTime;
 
             // Check word count limit
@@ -285,9 +282,7 @@ if (window.translatorExtensionLoaded) {
                 return;
             }
 
-            // Extract sentence context
-            const sentence = extractSentence(selectedText, selection);
-            const locator = captureSelectionLocator(selection, selectedText);
+            const { sentence, locator } = capture;
 
             console.log("📝 Text selected:", {
                 selectedTextLength: selectedText.length,
@@ -303,123 +298,52 @@ if (window.translatorExtensionLoaded) {
         }
     }
 
-    // Expand partial word selections to include complete words
-    function expandToCompleteWords(selection, originalText) {
-        try {
-            if (!selection || selection.rangeCount === 0) {
-                return originalText;
-            }
+    function captureDomSelection(range, selectedText) {
+        const fallback = { selectedText, sentence: selectedText, locator: {} };
+        if (!range || range.collapsed) return fallback;
 
-            const range = selection.getRangeAt(0);
-            const container = range.commonAncestorContainer;
+        const container = range.commonAncestorContainer;
+        const element = container.nodeType === Node.ELEMENT_NODE ? container : container.parentElement;
+        if (!element) return fallback;
 
-            // Get the full text content
-            let fullText = '';
-            let textNode = null;
+        const fullText = element.textContent;
+        const rangeText = range.toString();
+        if (rangeText.trim() !== selectedText) return fallback;
 
-            if (container.nodeType === Node.TEXT_NODE) {
-                fullText = container.textContent || '';
-                textNode = container;
-            } else {
-                // Find the text node containing our selection
-                const walker = document.createTreeWalker(
-                    container,
-                    NodeFilter.SHOW_TEXT,
-                    null,
-                    false
-                );
+        const prefix = range.cloneRange();
+        prefix.selectNodeContents(element);
+        prefix.setEnd(range.startContainer, range.startOffset);
+        const start = prefix.toString().length + rangeText.length - rangeText.trimStart().length;
+        const end = start + selectedText.length;
+        if (fullText.slice(start, end) !== selectedText) return fallback;
 
-                let node;
-                while (node = walker.nextNode()) {
-                    const nodeText = node.textContent || '';
-                    if (nodeText.includes(originalText)) {
-                        fullText = nodeText;
-                        textNode = node;
-                        break;
-                    }
-                }
-
-                // Fallback: use container's text content
-                if (!fullText) {
-                    fullText = container.textContent || '';
-                }
-            }
-
-            if (!fullText || !originalText) {
-                return originalText;
-            }
-
-            // Find the position of the original selection in the full text
-            const selectionIndex = fullText.indexOf(originalText);
-            if (selectionIndex === -1) {
-                return originalText;
-            }
-
-            // Define word boundary characters (non-word characters)
-            const wordBoundaryRegex = /[^\w\u00C0-\u024F\u1E00-\u1EFF\u0400-\u04FF\u0100-\u017F]/;
-
-            // Find the start of the word by going backwards
-            let wordStart = selectionIndex;
-            while (wordStart > 0 && !wordBoundaryRegex.test(fullText[wordStart - 1])) {
-                wordStart--;
-            }
-
-            // Find the end of the word by going forwards
-            let wordEnd = selectionIndex + originalText.length;
-            while (wordEnd < fullText.length && !wordBoundaryRegex.test(fullText[wordEnd])) {
-                wordEnd++;
-            }
-
-            // Extract the expanded text
-            const expandedText = fullText.substring(wordStart, wordEnd).trim();
-
-            // Only return expanded text if it's actually different and reasonable
-            if (expandedText &&
-                expandedText !== originalText &&
-                expandedText.length > originalText.length &&
-                expandedText.length <= originalText.length + 50) { // Prevent excessive expansion
-
-                return expandedText;
-            }
-
-            return originalText;
-        } catch (error) {
-            console.error("Error expanding to complete words:", error);
-            return originalText;
+        const wordCharacter = /[\w\u00C0-\u024F\u1E00-\u1EFF\u0400-\u04FF]/;
+        let wordStart = start;
+        let wordEnd = end;
+        while (wordStart > 0 && wordCharacter.test(fullText[wordStart - 1])) wordStart--;
+        while (wordEnd < fullText.length && wordCharacter.test(fullText[wordEnd])) wordEnd++;
+        if (wordEnd - wordStart > selectedText.length + 50) {
+            wordStart = start;
+            wordEnd = end;
         }
-    }
 
-    // Send selection data to side panel via background script
-    function captureSelectionLocator(selection, selectedText) {
-        try {
-            if (!selection || selection.rangeCount === 0) return {};
-            const range = selection.getRangeAt(0);
-            const container = range.commonAncestorContainer;
-            const root = container.nodeType === Node.TEXT_NODE ? container.parentNode : container;
-            const containerText = (root?.textContent || container.textContent || '').replace(/\s+/g, ' ').trim();
-            if (!containerText) return {};
-
-            const preRange = range.cloneRange();
-            preRange.selectNodeContents(root);
-            preRange.setEnd(range.startContainer, range.startOffset);
-            const rawStart = preRange.toString().replace(/\s+/g, ' ').trim().length;
-            const normalizedSelection = String(selectedText || '').replace(/\s+/g, ' ').trim();
-            let rangeStart = rawStart;
-            if (normalizedSelection && containerText.slice(rawStart, rawStart + normalizedSelection.length) !== normalizedSelection) {
-                const nearbyStart = Math.max(0, rawStart - 80);
-                const nearby = containerText.indexOf(normalizedSelection, nearbyStart);
-                rangeStart = nearby >= 0 ? nearby : containerText.indexOf(normalizedSelection);
-            }
-            if (rangeStart < 0) return { containerText };
-            return {
-                containerText,
+        const text = fullText.slice(wordStart, wordEnd);
+        const rangeStart = fullText.slice(0, wordStart).replace(/\s+/g, ' ').trimStart().length;
+        // An inline element may contain just one word of the surrounding sentence.
+        const paragraph = element.closest('p,li,blockquote,td,th,pre,h1,h2,h3,h4,h5,h6,div') || element;
+        const beforeElement = range.cloneRange();
+        beforeElement.selectNodeContents(paragraph);
+        beforeElement.setEnd(element, 0);
+        const sentenceStartOffset = beforeElement.toString().length + wordStart;
+        return {
+            selectedText: text,
+            sentence: extractSentenceFromText(paragraph.textContent, text, sentenceStartOffset),
+            locator: {
+                containerText: fullText.replace(/\s+/g, ' ').trim(),
                 rangeStart,
-                rangeEnd: rangeStart + normalizedSelection.length,
-            };
-        } catch (error) {
-            console.error("Error capturing selection locator:", error);
-            return {};
-        }
+                rangeEnd: rangeStart + text.replace(/\s+/g, ' ').length,
+            },
+        };
     }
 
     function sendToSidePanel(selectedText, sentence, error = null, locator = {}) {
@@ -458,43 +382,11 @@ if (window.translatorExtensionLoaded) {
         }
     }
 
-    // Extract sentence context from selection
-    function extractSentence(selectedText, selection) {
-        try {
-            if (!selection || selection.rangeCount === 0) {
-                return selectedText;
-            }
-
-            const range = selection.getRangeAt(0);
-            const container = range.commonAncestorContainer;
-
-            // Get the text content of the container
-            let containerText = '';
-            if (container.nodeType === Node.TEXT_NODE) {
-                containerText = container.parentElement?.textContent || container.textContent || '';
-            } else {
-                containerText = container.textContent || '';
-            }
-
-            // Find the selected text within the container
-            const selectedIndex = containerText.indexOf(selectedText);
-            if (selectedIndex === -1) {
-                return selectedText;
-            }
-
-            // Extract surrounding sentence
-            return extractSentenceFromText(containerText, selectedText, selectedIndex);
-        } catch (error) {
-            console.error("Error extracting sentence:", error);
-            return selectedText;
-        }
-    }
-
     // Extract sentence from full text
     function extractSentenceFromText(fullText, selectedText, selectionIndex) {
         try {
             // Define sentence-ending punctuation
-            const sentenceEnders = /[.!?]+/g;
+            const sentenceEnders = /[.!?]/;
 
             // Find sentence boundaries
             let start = 0;
@@ -509,25 +401,22 @@ if (window.translatorExtensionLoaded) {
             }
 
             // Look forwards for sentence end
-            for (let i = selectionIndex + selectedText.length; i < fullText.length; i++) {
+            for (let i = selectionIndex + selectedText.length - 1; i < fullText.length; i++) {
                 if (sentenceEnders.test(fullText[i])) {
                     end = i + 1;
                     break;
                 }
             }
 
-            // Extract and clean the sentence
-            let sentence = fullText.substring(start, end).trim();
+            const sentence = fullText.slice(start, end).replace(/\s+/g, ' ').trim();
+            const limit = 500;
+            if (sentence.length <= limit) return sentence || selectedText;
 
-            // Clean up extra whitespace
-            sentence = sentence.replace(/\s+/g, ' ');
-
-            // Limit sentence length
-            if (sentence.length > 500) {
-                sentence = sentence.substring(0, 500) + '...';
-            }
-
-            return sentence || selectedText;
+            const prefixLength = fullText.slice(start, selectionIndex).replace(/\s+/g, ' ').trimStart().length;
+            const selectedLength = selectedText.replace(/\s+/g, ' ').length;
+            const surrounding = Math.max(0, Math.floor((limit - selectedLength) / 2));
+            const offset = Math.max(0, Math.min(prefixLength - surrounding, sentence.length - limit));
+            return sentence.slice(offset, offset + limit).trim();
         } catch (error) {
             console.error("Error extracting sentence from text:", error);
             return selectedText;
