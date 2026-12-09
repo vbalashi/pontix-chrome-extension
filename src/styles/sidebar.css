@@ -103,6 +103,12 @@ body {
     transform: translateX(-50%);
 }
 
+@media (prefers-reduced-motion: reduce) {
+    .app-container {
+        transition: none;
+    }
+}
+
 /* Page structure */
 .page {
     width: 50%;
@@ -1332,6 +1338,25 @@ body {
     
     .security-actions {
         flex-direction: column;
+    }
+}
+
+/* Keep the profile actions and settings button reachable in narrow panels. */
+@media (max-width: 360px) {
+    .main-page .page-header {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 4px 8px;
+    }
+
+    .profile-dropdown {
+        min-width: 0;
+        flex: 1;
+    }
+
+    .global-settings-button {
+        grid-column: 2;
+        grid-row: 1;
     }
 }
 

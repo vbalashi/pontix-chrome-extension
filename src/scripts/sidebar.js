@@ -2688,22 +2688,19 @@ function updateDebugSelectionVisibility() {
 function setupEventListeners() {
     console.log('SetupEventListeners: Setting up all event listeners...');
     
-    // Global settings button
-    if (globalSettingsButton) {
-        globalSettingsButton.addEventListener('click', () => {
-            console.log('Global settings button clicked');
-            appContainer.classList.add('settings-open');
-        });
+    const mainPage = document.getElementById('main-page');
+    const settingsPage = document.getElementById('settings-page');
+    function showSettings(open) {
+        appContainer.classList.toggle('settings-open', open);
+        mainPage.inert = open;
+        settingsPage.inert = !open;
+        const focusTarget = open ? backButton : globalSettingsButton;
+        focusTarget.focus({ preventScroll: true });
     }
-    
-    // Back button
-    if (backButton) {
-        backButton.addEventListener('click', () => {
-            console.log('Back button clicked');
-            appContainer.classList.remove('settings-open');
-        });
-    }
-    
+
+    globalSettingsButton.addEventListener('click', () => showSettings(true));
+    backButton.addEventListener('click', () => showSettings(false));
+
     // Theme selection
     const themeSelect = document.getElementById('theme-select');
     if (themeSelect) {
