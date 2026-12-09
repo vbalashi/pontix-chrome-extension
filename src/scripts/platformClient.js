@@ -227,12 +227,13 @@ export async function get2000NlSessionState(params = {}) {
     return { success: true, session: publicSessionState(session) };
 }
 
-async function postPlatformQuery(params, path, body, failureCode) {
+export async function postPlatformQuery(params, path, body, failureCode) {
     const state = coordinator(params.storage);
     const generation = state.generation;
     const sessionResult = await getValid2000NlSession(params);
     if (!sessionResult.success) return sessionResult;
     if (state.generation !== generation) return sessionChanged();
+    if (params.expectedUserId && sessionResult.session.user?.id !== params.expectedUserId) return sessionChanged();
     const url = normalizeBaseUrl(params.baseUrl) + path;
     if (!shouldAttach2000NlBearer(url)) {
         return { success: false, error: 'platform_route_not_allowlisted' };
@@ -253,13 +254,15 @@ async function postPlatformQuery(params, path, body, failureCode) {
             ? payload.error : failureCode;
         return { success: false, error, status: response.status };
     }
-    return { success: true, result: payload };
+    return params.includeAccount
+        ? { success: true, result: payload, accountId: sessionResult.session.user?.id }
+        : { success: true, result: payload };
 }
 
 export async function performPlatformLookup(params = {}) {
     return postPlatformQuery(params, PLATFORM_LOOKUP_PATH, {
         query: params.query,
-        languageCode: params.languageCode || 'nl',
+        languageCode: params.languageCode || undefined,
         contextText: params.contextText || '',
         intent: params.intent || 'dictionary-lookup',
         includeUserState: params.includeUserState !== false,
@@ -268,7 +271,7 @@ export async function performPlatformLookup(params = {}) {
 }
 
 export async function lookupPanelDictionary(params) {
-    const response = await performPlatformLookup({ ...params, includeUserState: false });
+    const response = await performPlatformLookup({ ...params, includeUserState: true, includeAccount: true });
     if (!response.success) return response;
     const items = response.result.items;
     if (!Array.isArray(items)) return { success: false, error: 'invalid_lookup_response' };
@@ -276,13 +279,26 @@ export async function lookupPanelDictionary(params) {
     return {
         success: true,
         result: {
-            items: items.filter(item => typeof item?.entry?.headword === 'string').map(({ entry }) => ({
-                headword: entry.headword,
-                partOfSpeech: text(entry.partOfSpeech),
-                definition: text(entry.content?.summary?.definition),
-                definitionTranslation: text(entry.content?.summary?.definitionTranslation),
-                headwordTranslation: text(entry.content?.headwordTranslation),
-            })),
+            items: items.filter(item => typeof item?.entry?.headword === 'string').map(item => {
+                const { entry, dictionary, match } = item;
+                const capability = item.cardCapabilitiesByType?.['word-to-definition'];
+                const actions = [];
+                if (item.availableActions?.includes('copy-to-user-dictionary') && dictionary?.kind !== 'user') actions.push('save');
+                if (capability?.actions?.includes('start-learning')) actions.push('train');
+                if (capability?.actions?.includes('review-card')) {
+                    if (capability.reviewResults?.includes('success')) actions.push('remember');
+                    if (capability.reviewResults?.includes('fail')) actions.push('forgot');
+                }
+                return {
+                    entryId: text(entry.id), ownerId: text(response.accountId), languageCode: text(entry.languageCode),
+                    matchRelation: text(match?.relation), actions,
+                    ...(text(dictionary?.name) && { dictionaryName: dictionary.name }),
+                    headword: entry.headword, partOfSpeech: text(entry.partOfSpeech),
+                    definition: text(entry.content?.summary?.definition),
+                    definitionTranslation: text(entry.content?.summary?.definitionTranslation),
+                    headwordTranslation: text(entry.content?.headwordTranslation),
+                };
+            }),
         },
     };
 }
@@ -292,13 +308,18 @@ export async function translatePlatformText(params) {
         text: params.text,
         contextText: params.contextText || undefined,
         targetLanguageCode: params.targetLanguageCode,
-        sourceLanguageCode: 'auto',
+        sourceLanguageCode: params.sourceLanguageCode || 'auto',
         purpose: 'pontix-phrase',
     }, 'platform_translation_failed');
     if (!response.success) return response;
     const { status, translatedText, retryAfterMs } = response.result;
     if (status === 'ready' && typeof translatedText === 'string' && translatedText.trim()) {
-        return { success: true, result: { status, translatedText } };
+        const { literalTranslatedText, translatorComment } = response.result;
+        return { success: true, result: {
+            status, translatedText,
+            ...(typeof literalTranslatedText === 'string' && literalTranslatedText.trim() ? { literalTranslatedText } : {}),
+            ...(typeof translatorComment === 'string' && translatorComment.trim() ? { translatorComment } : {}),
+        } };
     }
     if (status === 'pending' && Number.isSafeInteger(retryAfterMs) && retryAfterMs > 0) {
         return { success: true, result: { status, retryAfterMs } };

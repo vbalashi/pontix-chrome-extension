@@ -17,6 +17,11 @@ const phrase = 'een nieuw boek';
 const sentence = 'Zij leest een nieuw boek.';
 const definition = 'Een verzameling bladzijden.';
 const translation = 'a new book';
+const literal = 'one new book';
+const example = 'Ik koop een nieuw boek.';
+const draftDefinition = 'Een boek dat net is verschenen.';
+const entryId = 'eef9fb40-8f04-40d0-8641-64f2487580b4';
+const copiedId = '6b9db011-2ae3-42f3-97aa-71651afacf04';
 
 async function until(label, check) {
     const deadline = Date.now() + 15000;
@@ -33,8 +38,14 @@ function fixtureServer(dir) {
     const cert = path.join(dir, 'cert.pem');
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
         '-subj', '/CN=2000.dilum.io', '-keyout', key, '-out', cert], { stdio: 'ignore' });
-    const calls = { authorize: 0, approve: 0, exchange: 0, lookup: 0, translate: 0, revoke: 0, personal: 0 };
+    const partnerCalls = [];
+    const calls = { authorize: 0, approve: 0, exchange: 0, lookup: 0, translate: 0, revoke: 0, personal: 0, search: 0, draft: 0, saveDraft: 0 };
     const tokens = { access_token: randomUUID(), refresh_token: randomUUID() };
+    const actions = [];
+    const eventIds = new Set();
+    const draftId = 'gds_fixture';
+    const candidateId = 'gdc_fixture';
+    let learning = false;
     let grant;
     let failure;
     const server = https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, async (req, res) => {
@@ -44,6 +55,21 @@ function fixtureServer(dir) {
                 res.setHeader('content-type', 'application/json');
                 res.end(JSON.stringify(payload));
             };
+            if (req.headers.host === 'api-free.deepl.com') {
+                if (url.pathname === '/v2/languages') {
+                    json([{ language: 'FR', name: 'French' }, { language: 'RU', name: 'Russian' }]);
+                    return;
+                }
+                assert.equal(url.pathname, '/v2/translate');
+                assert.equal(req.method, 'POST');
+                assert.ok(req.headers.authorization === 'DeepL-Auth-Key fixture:fx', 'uses the locally configured provider key');
+                let raw = '';
+                for await (const chunk of req) raw += chunk;
+                const body = JSON.parse(raw);
+                partnerCalls.push({ text: body.text[0], target: body.target_lang });
+                json({ translations: [{ text: 'DeepL fixture result ' + body.target_lang }] });
+                return;
+            }
             if (req.headers.host === 'translate.googleapis.com') {
                 const query = url.searchParams.get('q');
                 if (query === phrase || query === word) calls.personal++;
@@ -91,7 +117,7 @@ function fixtureServer(dir) {
                 assert.equal(body.redirect_uri, grant.callback);
                 assert.equal(body.code, grant.code);
                 assert.ok(createHash('sha256').update(body.code_verifier).digest('base64url') === grant.challenge);
-                json({ ...tokens, expires_at: Math.floor(Date.now() / 1000) + 3600, token_type: 'Bearer',
+                json({ ...tokens, user: { id: '036aa355-6fb9-4583-84da-2bc27dccde5d' }, expires_at: Math.floor(Date.now() / 1000) + 3600, token_type: 'Bearer',
                     scope: 'platform:read platform:write offline_access' });
                 return;
             }
@@ -103,10 +129,73 @@ function fixtureServer(dir) {
             assert.ok(req.headers.authorization === 'Bearer ' + tokens.access_token, 'same fixture access token');
             if (url.pathname === '/api/platform/v1/lookup') {
                 calls.lookup++;
+                if (body.query === phrase && calls.saveDraft === 1) {
+                    assert.equal(body.contextText, sentence);
+                    json({ query: phrase, items: [] });
+                    return;
+                }
                 assert.equal(body.query, word);
                 assert.equal(body.contextText, sentence);
+                assert.equal(body.languageCode, 'nl');
                 const content = { headword: word, summary: { definition }, meanings: [{ definition }], sections: [{ kind: 'meaning', text: definition }] };
-                json({ query: word, items: [{ entry: { id: 'fixture-entry', languageCode: 'nl', headword: word, content } }] });
+                const capability = learning
+                    ? { phase: 'learning', actions: ['review-card'], reviewResults: ['fail', 'success'] }
+                    : { phase: 'not-started', actions: ['start-learning'] };
+                json({ query: word, items: [{
+                    entry: { id: entryId, languageCode: 'nl', headword: word, content },
+                    match: { queriedForm: word, relation: 'exact' },
+                    cardCapabilitiesByType: { 'word-to-definition': capability },
+                    availableActions: ['copy-to-user-dictionary'],
+                }] });
+                return;
+            }
+            if (url.pathname === '/api/platform/v1/actions') {
+                assert.equal(body.entryId, entryId);
+                assert.match(body.clientEventId, /^[0-9a-f-]{36}$/i);
+                assert.ok(!eventIds.has(body.clientEventId));
+                eventIds.add(body.clientEventId);
+                assert.equal(body.sourceContext?.contractVersion, 'source-context-v2');
+                if (body.action === 'review-card') {
+                    assert.ok(learning);
+                    assert.ok(['success', 'fail'].includes(body.result));
+                } else if (body.action === 'start-learning') {
+                    learning = true;
+                } else {
+                    assert.equal(body.action, 'copy-to-user-dictionary');
+                }
+                actions.push(body.result || body.action);
+                json({ ok: true, entryId, ...(body.action === 'copy-to-user-dictionary' ? { copiedEntryId: copiedId } : {}) });
+                return;
+            }
+            if (url.pathname === '/api/platform/v1/search') {
+                assert.equal(body.query, phrase);
+                assert.equal(body.languageCode, 'nl');
+                assert.equal(body.group, 'examples');
+                calls.search++;
+                json({ groups: [{ id: 'examples', items: [{ kind: 'field-match',
+                    entry: { id: entryId, headword: word }, field: { kind: 'example', text: example } }] }] });
+                return;
+            }
+            if (url.pathname === '/api/platform/v1/user-dictionary/generated-entry/draft') {
+                assert.equal(body.clickedForm, phrase);
+                assert.equal(body.languageCode, 'nl');
+                assert.equal(body.contextText, sentence);
+                calls.draft++;
+                json({ ok: true, draft: {
+                    draftSetId: draftId, candidateId, revision: 1, clickedForm: phrase, languageCode: 'nl',
+                    item: { entry: { headword: phrase, languageCode: 'nl',
+                        content: { headword: phrase, languageCode: 'nl', summary: { definition: draftDefinition, example } } },
+                        generation: { provider: 'openai', model: 'fixture' } },
+                } });
+                return;
+            }
+            if (url.pathname === '/api/platform/v1/user-dictionary/generated-entry') {
+                assert.equal(body.draftSetId, draftId);
+                assert.equal(body.candidateId, candidateId);
+                assert.equal(body.revision, 1);
+                assert.equal(body.item.entry.content.summary.definition, draftDefinition);
+                calls.saveDraft++;
+                json({ ok: true, entryId: copiedId });
                 return;
             }
             if (url.pathname === '/api/platform/v1/text-translation') {
@@ -114,8 +203,9 @@ function fixtureServer(dir) {
                 assert.equal(body.text, phrase);
                 assert.equal(body.contextText, sentence);
                 assert.equal(body.purpose, 'pontix-phrase');
+                assert.equal(body.sourceLanguageCode, 'nl');
                 assert.equal(body.targetLanguageCode, undefined);
-                json({ status: 'ready', translatedText: translation, targetLanguageCode: 'en', translationId: 'fixture' });
+                json({ status: 'ready', translatedText: translation, literalTranslatedText: literal, targetLanguageCode: 'en', translationId: 'fixture' });
                 return;
             }
             throw new Error('Unexpected fixture route');
@@ -124,7 +214,7 @@ function fixtureServer(dir) {
             res.writeHead(400).end();
         }
     });
-    return { server, calls, check: () => { if (failure) throw failure; } };
+    return { server, calls, partnerCalls, actions, check: () => { if (failure) throw failure; } };
 }
 
 // Chrome exposes its native side panel and identity dialog as DevTools targets.
@@ -167,7 +257,7 @@ async function run() {
         ctx = await chromium.launchPersistentContext(profile, {
             executablePath: process.env.CHROME_BINARY, headless: true,
             args: ['--remote-debugging-port=0', '--no-proxy-server', '--ignore-certificate-errors',
-                '--host-resolver-rules=MAP 2000.dilum.io 127.0.0.1:' + port + ', MAP translate.googleapis.com 127.0.0.1:' + port + ', MAP * ~NOTFOUND, EXCLUDE localhost',
+                '--host-resolver-rules=MAP 2000.dilum.io 127.0.0.1:' + port + ', MAP translate.googleapis.com 127.0.0.1:' + port + ', MAP api-free.deepl.com 127.0.0.1:' + port + ', MAP * ~NOTFOUND, EXCLUDE localhost',
                 '--disable-extensions-except=' + build, '--load-extension=' + build],
         });
         const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
@@ -190,10 +280,14 @@ async function run() {
             return target(profile, url => url.endsWith('/html/sidebar.html'));
         }
         let panel = await openPanel();
-        const click = async id => {
-            await until(id + ' enabled', () => panel.evaluate(`!!document.querySelector('#${id}:enabled') && document.querySelector('#${id}').checkVisibility()`));
-            await panel.evaluate(`document.getElementById('${id}').click()`);
-        };
+        async function clickSelector(selector) {
+            const button = `document.querySelector(${JSON.stringify(selector)})`;
+            await until(selector + ' enabled', () => panel.evaluate(`${button}?.matches(':enabled') && ${button}.checkVisibility()`));
+            await panel.evaluate(`${button}.click()`);
+        }
+        const click = id => clickSelector('#' + id);
+        const learnerAction = action => clickSelector('[data-connect-action="' + action + '"]');
+        const resultIncludes = text => panel.evaluate(`document.getElementById('connect-result').textContent.includes(${JSON.stringify(text)})`);
         async function select(text) {
             await web.locator('p').evaluate((p, text) => {
                 const start = p.textContent.lastIndexOf(text);
@@ -212,10 +306,21 @@ async function run() {
         consent.close();
         await until('connected session', () => panel.evaluate("document.getElementById('connect-sign-out')?.checkVisibility()"));
         await web.bringToFront();
+        await panel.evaluate("const source = document.getElementById('source-language'); source.value = 'auto'; source.dispatchEvent(new Event('change', { bubbles: true }))");
         await select(word);
         assert.equal(fixture.calls.lookup, 0);
         await click('connect-lookup');
-        await until('dictionary definition', () => panel.evaluate(`document.getElementById('connect-result').textContent.includes(${JSON.stringify(definition)})`));
+        await until('dictionary definition', () => resultIncludes(definition));
+        assert.deepEqual(fixture.actions, []);
+        await learnerAction('save');
+        await until('dictionary copy', () => fixture.actions.includes('copy-to-user-dictionary'));
+        await learnerAction('learn');
+        await until('training start', () => fixture.actions.includes('start-learning'));
+        await learnerAction('remember');
+        await until('remembered review', () => fixture.actions.includes('success'));
+        await learnerAction('forgot');
+        await until('forgotten review confirmation', () => resultIncludes('Forgot recorded.'));
+        await until('updated review capabilities', () => panel.evaluate("!!document.querySelector('[data-connect-action=remember]:enabled')"));
         panel.close();
         await worker.evaluate(id => chrome.sidePanel.close({ windowId: id }), windowId);
         await until('panel closed', () => worker.evaluate(async () => !(await chrome.runtime.getContexts({ contextTypes: ['SIDE_PANEL'] })).length));
@@ -225,15 +330,56 @@ async function run() {
         assert.equal(fixture.calls.translate, 0);
         await click('connect-translate');
         await until('translated phrase', () => panel.evaluate(`document.getElementById('connect-result').textContent.includes(${JSON.stringify(translation)})`));
+        assert.ok(await resultIncludes(literal));
+        await click('connect-search');
+        await until('dictionary example', () => resultIncludes(example));
+        await click('connect-generate');
+        await until('draft preview', () => resultIncludes(draftDefinition));
+        assert.equal(fixture.calls.saveDraft, 0);
+        await learnerAction('save');
+        await until('explicit draft save confirmation', () => resultIncludes('Card saved to your dictionary.'));
+        assert.equal(fixture.calls.saveDraft, 1);
+
+        assert.equal(fixture.calls.personal, 0);
+        await click('global-settings-button');
+        await panel.evaluate("document.getElementById('personal-enabled').closest('details').querySelector('summary').click()");
+        await click('enable-deepl');
+        await panel.evaluate("document.getElementById('deepl-api-key').value = 'fixture:fx'");
+        await click('save-settings');
+        await until('saved provider settings', () => panel.evaluate("document.getElementById('save-settings').textContent === 'Saved!'"));
+        assert.equal(fixture.partnerCalls.length, 0);
+        await click('personal-enabled');
+        await click('back-button');
+        await until('personal provider result', () => panel.evaluate("document.getElementById('personal-providers').checkVisibility() && document.getElementById('personal-providers').textContent.includes('Personal fixture result')"));
+        assert.ok(await panel.evaluate("document.getElementById('connect-panel').checkVisibility()"));
+        await click('add-translation-button');
+        await until('second personal block', () => fixture.calls.personal === 2);
+        async function changeSecondBox(selector, value) {
+            await until('second box option ' + value, () => panel.evaluate(
+                `Array.from(document.querySelectorAll('.translation-box')[1].querySelector('${selector}').options).some(o => o.value === '${value}')`));
+            await panel.evaluate(`(() => {
+                const select = document.querySelectorAll('.translation-box')[1].querySelector('${selector}');
+                select.value = '${value}';
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+            })()`);
+        }
+        await changeSecondBox('.provider-select', 'deepl');
+        await until('DeepL translation after choosing the provider', () => fixture.partnerCalls.length === 1);
+        await changeSecondBox('.language-select', 'fr');
+        await until('independent French target', () => fixture.partnerCalls.some(call => call.target === 'FR'));
+        await select(word);
+        await until('one translation in each personal block', () =>
+            fixture.calls.personal === 3 && fixture.partnerCalls.filter(call => call.text === word && call.target === 'FR').length === 1);
+        assert.equal(await panel.evaluate("document.querySelector('.translation-box .language-select').value"), 'ru');
+        await until('French DeepL result', () => panel.evaluate(
+            "document.querySelector('.translation-box[data-provider=deepl] .translation-text')?.textContent === 'DeepL fixture result FR'"));
         await click('connect-sign-out');
         await until('disconnected', () => panel.evaluate("document.getElementById('connect-sign-in')?.checkVisibility()"));
         await until('revoke', () => fixture.calls.revoke === 1);
-        assert.equal(fixture.calls.personal, 0);
-        await panel.evaluate("const picker = document.getElementById('translation-service'); picker.value = 'personal'; picker.dispatchEvent(new Event('change'))");
-        await until('personal provider result', () => panel.evaluate("document.getElementById('personal-providers').checkVisibility() && document.getElementById('personal-providers').textContent.includes('Personal fixture result')"));
         panel.close();
-        assert.deepEqual(fixture.calls, { authorize: 1, approve: 1, exchange: 1, lookup: 1, translate: 1, revoke: 1, personal: 1 });
-        console.log('PASS: native Chrome side panel, one PKCE grant, dictionary lookup, restored session, contextual translation, disconnect, optional personal provider.');
+        assert.deepEqual(fixture.actions, ['copy-to-user-dictionary', 'start-learning', 'success', 'fail']);
+        assert.deepEqual(fixture.calls, { lookup: 6, authorize: 1, approve: 1, exchange: 1, translate: 1, revoke: 1, personal: 3, search: 1, draft: 1, saveDraft: 1 });
+        console.log('PASS: single PKCE login, dictionary lookup and search, explicit training and save, literal and contextual translation, simultaneous opt-in Google and DeepL blocks with independent targets, disconnect.');
     } finally {
         if (ctx) await ctx.close();
         await new Promise(resolve => fixture.server.close(resolve));

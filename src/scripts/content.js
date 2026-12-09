@@ -11,6 +11,16 @@ if (window.translatorExtensionLoaded) {
 
     // Selection tracking variables
     let lastSelection = null;
+    let navigationKey;
+    let navigationId;
+    function currentNavigationId() {
+        const key = window.location.href + '|' + (window.navigation?.currentEntry?.id || '');
+        if (key !== navigationKey) {
+            navigationKey = key;
+            navigationId = Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('');
+        }
+        return navigationId;
+    }
     let selectionTimeout = null;
     let isMouseDown = false; // Track mouse state
     let mouseUpTimeout = null; // Additional timeout for mouse release
@@ -165,6 +175,12 @@ if (window.translatorExtensionLoaded) {
         if (chrome && chrome.runtime && chrome.runtime.onMessage) {
             chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 try {
+                    if (request.action === 'checkSelectionDocument') {
+                        const worker = sender.id === chrome.runtime.id && !sender.tab &&
+                            (!sender.url || sender.url === chrome.runtime.getURL('background.js'));
+                        sendResponse({ current: worker && request.navigationId === currentNavigationId() });
+                        return false;
+                    }
                     if (request.action === "updateSettings") {
                         if (request.settings && request.settings.maxWordCount) {
                             maxWordCount = request.settings.maxWordCount;
@@ -292,7 +308,9 @@ if (window.translatorExtensionLoaded) {
             });
 
             // Send to side panel
-            sendToSidePanel(selectedText, sentence, null, locator);
+            const startElement = startNode?.nodeType === Node.ELEMENT_NODE ? startNode : startNode?.parentElement;
+            const sourceLanguage = startElement?.closest('[lang]')?.lang ?? document.documentElement.lang;
+            sendToSidePanel(selectedText, sentence, null, { ...locator, languageCode: sourceLanguage });
         } catch (error) {
             console.error("Error processing selection:", error);
         }
@@ -368,8 +386,8 @@ if (window.translatorExtensionLoaded) {
                 hostname: window.location.hostname,
                 pageUrl: window.location.href,
                 pageTitle: document.title || '',
-                languageCode: document.documentElement.lang || '',
-                navigationId: `${window.location.origin}${window.location.pathname}:${performance.timeOrigin || Date.now()}`,
+                languageCode: (locator.languageCode ?? document.documentElement.lang ?? '').slice(0, 32),
+                navigationId: currentNavigationId(),
                 containerText: locator.containerText || '',
                 rangeStart: locator.rangeStart,
                 rangeEnd: locator.rangeEnd,

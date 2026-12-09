@@ -1441,6 +1441,7 @@ async function syncFromSupabase() {
                 ...profileSettings,
                 ...globalSettings
             };
+            applyProfileLanguage(profileSettings.sourceLanguage);
             console.log('🔄 Updated settings with current profile translation boxes:', settings.translationBoxes);
         }
         
@@ -1637,7 +1638,7 @@ function loadProfiles() {
     
     if (typeof chrome === 'undefined' || !chrome.storage) {
         console.warn('LoadProfiles: Chrome storage API not available');
-        profiles = { "Default": JSON.parse(JSON.stringify(settings)) };
+        profiles = { "Default": JSON.parse(JSON.stringify(profileSettings)) };
         updateProfileDropdown();
         updateProfilesList();
         return;
@@ -1646,9 +1647,9 @@ function loadProfiles() {
     chrome.storage.sync.get(["translatorProfiles", "currentProfile"], (result) => {
         if (chrome.runtime.lastError) {
             console.error('LoadProfiles: Chrome runtime error:', chrome.runtime.lastError);
-            profiles = { "Default": JSON.parse(JSON.stringify(settings)) };
+            profiles = { "Default": JSON.parse(JSON.stringify(profileSettings)) };
         } else {
-            profiles = result.translatorProfiles || { "Default": JSON.parse(JSON.stringify(settings)) };
+            profiles = result.translatorProfiles || { "Default": JSON.parse(JSON.stringify(profileSettings)) };
             currentProfileName = result.currentProfile || null;
             
             console.log('LoadProfiles: Loaded profiles:', Object.keys(profiles));
@@ -1749,6 +1750,7 @@ function loadProfile(profileName, saveCurrentFirst = true) {
     console.log('LoadProfile: Loaded profile settings for:', profileName);
     console.log('LoadProfile: Translation boxes in loaded profile:', profileSettings.translationBoxes);
     
+    applyProfileLanguage(profileSettings.sourceLanguage);
     // Update UI
     updateSettingsUI();
     restoreTranslationBoxes();
@@ -1884,7 +1886,8 @@ function getCurrentSettings() {
         maxWordCount: maxWordCount,
         debugSelection: debugSelection,
         defaultTargetLanguage: profileSettings.defaultTargetLanguage,
-        translationBoxes: translationBoxes,
+        translationBoxes: personalProvidersEnabled() ? translationBoxes : (settings.translationBoxes || []),
+        sourceLanguage: sourceLanguage.value,
         layoutMode: layoutMode
     };
 }
@@ -2182,13 +2185,69 @@ window.testGemini = testGemini;
 window.testPersistence = testPersistence;
 
 // Initialize the sidebar
-const connectedPanel = createConnectedPanel(() => {
-    updateDebugSelectionVisibility();
-    clearTimeout(translationDebounceTimer);
-    translationDebounceTimer = null;
+const connectedPanel = createConnectedPanel();
+const personalOptIn = document.getElementById('personal-enabled');
+const sourceLanguage = document.getElementById('source-language');
+let selectionBinding = null;
+
+function personalProvidersEnabled() {
+    return personalOptIn.checked;
+}
+
+function currentSourceLanguage() {
+    if (sourceLanguage.value !== 'auto') return sourceLanguage.value;
+    const hint = selectionBinding?.source?.languageCode || '';
+    return /^([a-z]{2,3})(?:-|$)/i.exec(hint)?.[1].toLowerCase() || '';
+}
+
+function updatePanelSelection() {
+    const auto = sourceLanguage.value === 'auto';
+    const language = currentSourceLanguage();
+    const hint = document.getElementById('source-language-status');
+    if (hint) {
+        hint.textContent = auto && currentWord
+            ? (language ? `Page language: ${languageNames[language] || language}` : 'Choose the source language to search.')
+            : '';
+    }
+    connectedPanel.setSelection(currentWord, currentSentence, language, selectionBinding);
+}
+
+function applyProfileLanguage(language) {
+    if (!language || language === sourceLanguage.value ||
+        !Array.from(sourceLanguage.options).some(option => option.value === language)) return;
+    sourceLanguage.value = language;
+    invalidatePersonalTranslations();
     geminiRequestQueue.length = 0;
-    if (connectedPanel.personalProvidersEnabled()) restoreTranslationBoxes();
-});
+    updatePanelSelection();
+}
+
+function showPersonalProviders() {
+    document.getElementById('personal-providers').hidden = !personalProvidersEnabled();
+}
+
+async function initializePanelPreferences() {
+    const prefs = await chrome.storage.local.get(['pontixPersonalProviders', 'pontixTranslationService', 'pontixSourceLanguage']);
+    personalOptIn.checked = prefs.pontixPersonalProviders ?? (prefs.pontixTranslationService === 'personal');
+    sourceLanguage.value = prefs.pontixSourceLanguage || 'nl';
+    if (!sourceLanguage.value) sourceLanguage.value = 'nl';
+    showPersonalProviders();
+    personalOptIn.addEventListener('change', () => {
+        invalidatePersonalTranslations();
+        clearTimeout(translationDebounceTimer);
+        translationDebounceTimer = null;
+        geminiRequestQueue.length = 0;
+        showPersonalProviders();
+        restoreTranslationBoxes();
+        chrome.storage.local.set({ pontixPersonalProviders: personalOptIn.checked });
+    });
+    sourceLanguage.addEventListener('change', () => {
+        invalidatePersonalTranslations();
+        geminiRequestQueue.length = 0;
+        updatePanelSelection();
+        if (currentWord && personalProvidersEnabled()) debouncedTranslateAllBoxes();
+        chrome.storage.local.set({ pontixSourceLanguage: sourceLanguage.value });
+    });
+}
 
 async function initializeSidebar() {
     console.log('=== SIDEBAR INITIALIZATION START ===');
@@ -2207,6 +2266,7 @@ async function initializeSidebar() {
     console.log('🔧 Debug functions available: forceRefreshDropdowns, debugTranslator, testGemini');
     
     try {
+        await initializePanelPreferences();
         await connectedPanel.initialize();
 
         // Setup event listeners first
@@ -2222,11 +2282,11 @@ async function initializeSidebar() {
         
         // Load base settings first
         console.log('Loading base settings...');
-        loadSettings();
+        await loadSettings();
         
         // Immediately start fetching Google languages if needed (for initialization)
         setTimeout(async () => {
-            if (!connectedPanel.personalProvidersEnabled()) return;
+            if (!personalProvidersEnabled()) return;
             const googleLanguages = dynamicData.supportedLanguages.google || [];
             if (googleLanguages.length <= 7) {
                 console.log('🔄 Force-fetching Google languages during initialization...');
@@ -2346,98 +2406,30 @@ async function initializeSidebar() {
     }
 }
 
-// Load settings from storage
-function loadSettings() {
-    console.log('LoadSettings: Attempting to load settings from chrome.storage...');
-    
-    // Check if Chrome APIs are available
-    if (typeof chrome === 'undefined' || !chrome.storage) {
-        console.warn('LoadSettings: Chrome storage API not available, using defaults');
-        console.log('LoadSettings: This might be expected in iframe context');
-        updateSettingsUI();
-        // Note: restoreTranslationBoxes will be called by loadProfiles
-        return;
+// Hydrate global credentials and profile defaults before mounting translation blocks.
+async function loadSettings() {
+    const [synced, local] = await Promise.all([
+        chrome.storage.sync.get(['translatorSettings', 'translatorDynamicData']),
+        chrome.storage.local.get(SECRET_STORAGE_KEY),
+    ]);
+    const stored = synced.translatorSettings || {};
+    globalSettings = {
+        theme: stored.theme || globalSettings.theme,
+        enabledProviders: { ...globalSettings.enabledProviders, ...stored.enabledProviders },
+        apiKeys: { ...globalSettings.apiKeys, ...local[SECRET_STORAGE_KEY]?.apiKeys },
+    };
+    for (const key of Object.keys(profileSettings)) {
+        if (stored[key] !== undefined) profileSettings[key] = stored[key];
     }
-    
-    try {
-        // Load non-secret user settings from sync and provider secrets from local storage.
-        chrome.storage.sync.get(["translatorSettings", "translatorDynamicData"], (result) => {
-            
-            if (chrome.runtime.lastError) {
-                console.error('LoadSettings: Chrome runtime error:', chrome.runtime.lastError);
-                console.log('LoadSettings: Falling back to defaults...');
-                updateSettingsUI();
-                // Note: restoreTranslationBoxes will be called by loadProfiles
-                return;
-            }
-            
-            // Load user settings
-            if (result.translatorSettings) {
-                console.log('LoadSettings: Found saved settings, merging with defaults...');
-                // Merge saved settings with defaults to ensure all properties exist
-                settings = {
-                    ...settings,
-                    ...result.translatorSettings,
-                    // Ensure nested objects are properly merged
-                    enabledProviders: {
-                        ...settings.enabledProviders,
-                        ...(result.translatorSettings.enabledProviders || {})
-                    },
-                    apiKeys: { ...settings.apiKeys }
-                };
-                
-                // Update global settings with theme if present
-                if (result.translatorSettings.theme) {
-                    globalSettings.theme = result.translatorSettings.theme;
-                }
-                
-            } else {
-                console.log('LoadSettings: No saved settings found, using defaults');
-            }
-            
-            // Apply theme after loading settings
-            if (globalSettings.theme || settings.theme) {
-                const theme = globalSettings.theme || settings.theme;
-                console.log('LoadSettings: Applying loaded theme:', theme);
-                applyTheme(theme);
-            }
-            
-            // Load dynamic data separately
-            if (result.translatorDynamicData) {
-                console.log('LoadSettings: Found saved dynamic data, merging...');
-                dynamicData = {
-                    ...dynamicData,
-                    ...result.translatorDynamicData,
-                    supportedLanguages: {
-                        ...dynamicData.supportedLanguages,
-                        ...(result.translatorDynamicData.supportedLanguages || {})
-                    },
-                    availableModels: {
-                        ...dynamicData.availableModels,
-                        ...(result.translatorDynamicData.availableModels || {})
-                    }
-                };
-                console.log('LoadSettings: Final merged dynamic data:', dynamicData);
-            } else {
-                console.log('LoadSettings: No saved dynamic data found, using defaults');
-            }
-            
-            chrome.storage.local.get([SECRET_STORAGE_KEY], (secretResult) => {
-                const secrets = secretResult?.[SECRET_STORAGE_KEY] || {};
-                settings.apiKeys = {
-                    ...settings.apiKeys,
-                    ...(secrets.apiKeys || {})
-                };
-                globalSettings.apiKeys = { ...settings.apiKeys };
-                updateSettingsUI();
-            });
-        });
-    } catch (error) {
-        console.error('LoadSettings: Error accessing chrome.storage:', error);
-        console.log('LoadSettings: Using default settings and proceeding...');
-        updateSettingsUI();
-        // Note: restoreTranslationBoxes will be called by loadProfiles
-    }
+    settings = { ...profileSettings, ...globalSettings };
+    const cache = synced.translatorDynamicData || {};
+    dynamicData = {
+        ...dynamicData, ...cache,
+        supportedLanguages: { ...dynamicData.supportedLanguages, ...cache.supportedLanguages },
+        availableModels: { ...dynamicData.availableModels, ...cache.availableModels },
+    };
+    applyTheme(globalSettings.theme);
+    updateSettingsUI();
 }
 
 // Save settings to storage
@@ -2544,12 +2536,8 @@ function saveTranslationBoxesLayout() {
     // CRITICAL FIX: Save translation boxes to profile settings, not global settings
     profileSettings.translationBoxes = translationBoxes;
     
-    // Update legacy settings object for backward compatibility
-    settings = {
-        ...profileSettings,
-        ...globalSettings
-    };
-    
+    settings.translationBoxes = translationBoxes;
+
     // Save to chrome storage
     saveSettings();
     
@@ -2573,6 +2561,10 @@ function saveTranslationBoxesLayout() {
 // Restore translation boxes from settings
 function restoreTranslationBoxes() {
     boxLayoutRevision++;
+    if (!personalProvidersEnabled()) {
+        translationsContainer.replaceChildren();
+        return;
+    }
     console.log('RestoreTranslationBoxes: Restoring boxes from settings...');
     console.log('RestoreTranslationBoxes: Settings boxes:', settings.translationBoxes);
     
@@ -2674,31 +2666,35 @@ function updateSettingsUI() {
 
 // Update debug selection visibility
 function updateDebugSelectionVisibility() {
-    const selectedWordContainer = document.querySelector('.selected-word-container');
-    if (selectedWordContainer) {
-        if (!connectedPanel.personalProvidersEnabled() || settings.debugSelection) {
-            selectedWordContainer.style.display = 'block';
-        } else {
-            selectedWordContainer.style.display = 'none';
-        }
-    }
+    // The selection is now the primary reading surface in every provider mode.
+    // The existing preference expands context for long sentences.
+    document.querySelector('.selected-word-container')?.classList.toggle('expanded-context', Boolean(settings.debugSelection));
 }
 
 // Setup event listeners
 function setupEventListeners() {
     console.log('SetupEventListeners: Setting up all event listeners...');
     
+    let opener = globalSettingsButton;
     const mainPage = document.getElementById('main-page');
     const settingsPage = document.getElementById('settings-page');
     function showSettings(open) {
         appContainer.classList.toggle('settings-open', open);
         mainPage.inert = open;
         settingsPage.inert = !open;
-        const focusTarget = open ? backButton : globalSettingsButton;
+        const focusTarget = open ? backButton : (opener.checkVisibility() ? opener : globalSettingsButton);
         focusTarget.focus({ preventScroll: true });
     }
 
-    globalSettingsButton.addEventListener('click', () => showSettings(true));
+    for (const button of document.querySelectorAll('#global-settings-button, [data-open-settings]')) {
+        button.addEventListener('click', () => {
+            opener = button;
+            if (button.hasAttribute('data-open-settings')) {
+                settingsPage.querySelector('details.provider-settings-section').open = true;
+            }
+            showSettings(true);
+        });
+    }
     backButton.addEventListener('click', () => showSettings(false));
 
     // Theme selection
@@ -2778,6 +2774,11 @@ function setupEventListeners() {
                 }
             }
             
+            globalSettings.enabledProviders = { ...settings.enabledProviders };
+            globalSettings.apiKeys = { ...settings.apiKeys };
+            profileSettings.maxWordCount = settings.maxWordCount;
+            profileSettings.debugSelection = settings.debugSelection;
+            profileSettings.layoutMode = settings.layoutMode;
             saveSettings();
             
             // Update debug selection visibility
@@ -3245,12 +3246,18 @@ function setupEventListeners() {
 }
 
 function displaySelection(snapshot) {
-    currentWord = snapshot.selectedText || '';
+    invalidatePersonalTranslations();
+    geminiRequestQueue.length = 0;
+    currentWord = snapshot.error ? '' : (snapshot.selectedText || '');
+    selectionBinding = currentWord ? (snapshot.sourceBinding || null) : null;
     currentSentence = snapshot.sentence || '';
-    if (selectionElement) selectionElement.textContent = snapshot.error || currentWord || 'Select text to translate';
+    if (selectionElement) {
+        selectionElement.textContent = snapshot.error || currentWord || 'Select a word or phrase';
+        selectionElement.classList.toggle('selection-placeholder', !currentWord);
+    }
     if (sentenceElement) sentenceElement.textContent = currentSentence;
-    connectedPanel.setSelection(snapshot.error ? '' : currentWord, currentSentence);
-    if (currentWord && !snapshot.error && connectedPanel.personalProvidersEnabled()) debouncedTranslateAllBoxes();
+    updatePanelSelection();
+    if (currentWord && !snapshot.error && personalProvidersEnabled()) debouncedTranslateAllBoxes();
 }
 
 // Translate all visible translation boxes
@@ -3521,7 +3528,7 @@ function addTranslationBox(provider, targetLang, model = null) {
 
 // Ensure provider data (languages and models) is available
 async function ensureProviderDataAvailable(provider) {
-    if (!connectedPanel.personalProvidersEnabled()) return;
+    if (!personalProvidersEnabled()) return;
     console.log(`🔄 Ensuring data is available for provider: ${provider}`);
     
     const promises = [];
@@ -3829,305 +3836,121 @@ function getFirstEnabledProvider() {
 }
 
 // Translate text using specified provider
-function translateText(boxElement, provider, targetLang) {
-    if (!currentWord || !connectedPanel.personalProvidersEnabled()) return;
-    
-    
-    const contentElement = boxElement.querySelector('.translation-content');
-    if (contentElement) {
-        contentElement.innerHTML = '<div class="translation-loading-indicator">Translating...</div>';
-    }
-    
-    switch (provider) {
-        case 'google':
-            translateWithGoogle(currentWord, currentSentence, targetLang, boxElement);
-            break;
-        case 'deepl':
-            translateWithDeepL(currentWord, currentSentence, targetLang, boxElement);
-            break;
-        case 'microsoft':
-            translateWithMicrosoft(currentWord, currentSentence, targetLang, boxElement);
-            break;
-        case 'yandex':
-            translateWithYandex(currentWord, currentSentence, targetLang, boxElement);
-            break;
-        case 'openai':
-            translateWithOpenAI(currentWord, currentSentence, targetLang, boxElement);
-            break;
-        case 'claude':
-            translateWithClaude(currentWord, currentSentence, targetLang, boxElement);
-            break;
-        case 'gemini':
-            translateWithGemini(currentWord, currentSentence, targetLang, boxElement);
-            break;
-        default:
-            showTranslationError(boxElement, `Unknown provider: ${provider}`);
+let personalTranslationRequests = new WeakMap();
+
+function invalidatePersonalTranslations() {
+    personalTranslationRequests = new WeakMap();
+    for (const content of document.querySelectorAll('.translation-box .translation-content')) {
+        renderPersonalTranslation(content, 'translation-loading-indicator', 'Ready to translate...');
     }
 }
 
-// Google Translate implementation
-function translateWithGoogle(word, sentence, targetLang, boxElement) {
-    // Google Translate doesn't require API key for basic usage
-    const text = encodeURIComponent(word);
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${targetLang}&dt=t&q=${text}`;
-    
-    fetch(url)
-        .then(response => response.json())
-        .then(data => {
-            if (data && data[0] && data[0][0] && data[0][0][0]) {
-                const translation = data[0][0][0];
-                const contentElement = boxElement.querySelector('.translation-content');
-                if (contentElement) {
-                    contentElement.innerHTML = `<div class="translation-text">${translation}</div>`;
-                }
+function renderPersonalTranslation(content, className, text) {
+    const line = document.createElement('div');
+    line.className = className;
+    line.textContent = text;
+    content.replaceChildren(line);
+}
+
+function translateText(box, provider, targetLang) {
+    const word = currentWord;
+    const sentence = currentSentence;
+    const sourceLang = currentSourceLanguage();
+    const content = box.querySelector('.translation-content');
+    if (!word || !content || !personalProvidersEnabled() || !settings.enabledProviders[provider]) return;
+
+    const request = {};
+    personalTranslationRequests.set(box, request);
+    const isCurrent = () => personalTranslationRequests.get(box) === request &&
+        box.isConnected && personalProvidersEnabled() && settings.enabledProviders[provider] &&
+        currentWord === word && currentSentence === sentence;
+    renderPersonalTranslation(content, 'translation-loading-indicator', 'Translating...');
+
+    async function run() {
+        // A queued Gemini request may have become obsolete before its turn.
+        if (!isCurrent()) return;
+        try {
+            const result = await requestPersonalTranslation(box, provider, targetLang, word, sentence, sourceLang);
+            if (!isCurrent()) return;
+            if (typeof result?.translation === 'string' && result.translation) {
+                renderPersonalTranslation(content, 'translation-text', result.translation);
             } else {
-                showTranslationError(boxElement, 'No translation found');
+                renderPersonalTranslation(content, 'translation-error', result?.error || 'No translation found');
             }
-        })
-        .catch(error => {
-            console.error('Google Translate failed');
-            showTranslationError(boxElement, 'Translation failed');
-        });
-}
-
-// DeepL implementation
-function translateWithDeepL(word, sentence, targetLang, boxElement) {
-    const apiKey = settings.apiKeys.deepl;
-    if (!apiKey) {
-        console.error('❌ DeepL API key missing');
-        showTranslationError(boxElement, 'DeepL API key required');
-        return;
-    }
-    
-    console.log('🔄 Sending DeepL translation request to background script...');
-    
-    // Send translation request to background script
-    chrome.runtime.sendMessage({
-        action: 'translate',
-        provider: 'deepl',
-        word: word,
-        sentence: sentence,
-        targetLang: targetLang,
-        apiKey: apiKey
-    })
-    .then(result => {
-        if (result.success) {
-            const contentElement = boxElement.querySelector('.translation-content');
-            if (contentElement) {
-                contentElement.innerHTML = `<div class="translation-text">${result.translation}</div>`;
-            }
-        } else {
-            showTranslationError(boxElement, result.error || 'Translation failed');
+        } catch {
+            if (isCurrent()) renderPersonalTranslation(content, 'translation-error', 'Translation failed');
         }
-    })
-    .catch(error => {
-        console.error('❌ DeepL promise chain failed');
-        showTranslationError(boxElement, 'Translation failed');
-    });
-}
+    }
 
-// Microsoft Translator implementation
-// Yandex Translate implementation (keep direct call for now as it might work)
-function translateWithYandex(word, sentence, targetLang, boxElement) {
-    const apiKey = settings.apiKeys.yandex;
-    if (!apiKey) {
-        showTranslationError(boxElement, 'Yandex API key required');
+    if (provider === 'gemini') {
+        queueGeminiRequest(run);
         return;
     }
-    
-    const url = 'https://translate.yandex.net/api/v1.5/tr.json/translate';
-    const params = new URLSearchParams({
-        key: apiKey,
-        text: word,
-        lang: targetLang
-    });
-    
-    fetch(`${url}?${params}`)
-        .then(response => response.json())
-        .then(data => {
-            if (data.code === 200 && data.text && data.text[0]) {
-                const translation = data.text[0];
-                const contentElement = boxElement.querySelector('.translation-content');
-                if (contentElement) {
-                    contentElement.innerHTML = `<div class="translation-text">${translation}</div>`;
-                }
-            } else {
-                showTranslationError(boxElement, 'No translation found');
-            }
-        })
-        .catch(error => {
-            console.error('Yandex Translate failed');
-            showTranslationError(boxElement, 'Translation failed');
-        });
+    return run();
 }
 
-// OpenAI implementation
-function translateWithOpenAI(word, sentence, targetLang, boxElement) {
-    const apiKey = settings.apiKeys.openai;
-    if (!apiKey) {
-        showTranslationError(boxElement, 'OpenAI API key required');
-        return;
+async function requestPersonalTranslation(box, provider, targetLang, word, sentence, sourceLanguageCode = '') {
+    const sourceLang = /^[a-z]{2,3}$/.test(sourceLanguageCode) ? sourceLanguageCode : '';
+    if (provider === 'google') {
+        const params = new URLSearchParams({ client: 'gtx', sl: sourceLang || 'auto', tl: targetLang, dt: 't', q: word });
+        const response = await fetch(`https://translate.googleapis.com/translate_a/single?${params}`);
+        if (!response.ok) return { error: 'Translation failed' };
+        const data = await response.json();
+        return { translation: data?.[0]?.[0]?.[0] };
     }
-    
-    const modelSelect = boxElement.querySelector('.model-select');
-    // Use dynamic model data instead of hardcoded default
-    const availableModels = dynamicData.availableModels.openai || ['gpt-3.5-turbo'];
-    const model = modelSelect ? modelSelect.value : availableModels[0];
-    
-    // Send translation request to background script
-    chrome.runtime.sendMessage({
-        action: 'translate',
-        provider: 'openai',
-        word: word,
-        sentence: sentence,
-        targetLang: targetLang,
-        apiKey: apiKey,
-        model: model
-    })
-    .then(result => {
-        if (result.success) {
-            const contentElement = boxElement.querySelector('.translation-content');
-            if (contentElement) {
-                contentElement.innerHTML = `<div class="translation-text">${result.translation}</div>`;
-            }
-        } else {
-            showTranslationError(boxElement, result.error || 'Translation failed');
-        }
-    })
-    .catch(error => {
-        console.error('OpenAI failed');
-        showTranslationError(boxElement, 'Translation failed');
-    });
-}
 
-// Claude implementation
-function translateWithClaude(word, sentence, targetLang, boxElement) {
-    const apiKey = settings.apiKeys.claude;
-    if (!apiKey) {
-        showTranslationError(boxElement, 'Claude API key required');
-        return;
-    }
-    
-    const modelSelect = boxElement.querySelector('.model-select');
-    // Use dynamic model data instead of hardcoded default
-    const availableModels = dynamicData.availableModels.claude || ['claude-3-sonnet-20240229'];
-    const model = modelSelect ? modelSelect.value : availableModels[0];
-    
-    // Use global languageNames instead of hardcoded short list
-    const targetLanguageName = languageNames[targetLang] || targetLang;
-    
-    let prompt;
-    if (sentence && sentence.trim() && sentence !== word) {
-        prompt = `Translate the word "${word}" to ${targetLanguageName}. Context sentence: "${sentence}". Provide only the translation, no explanations.`;
-    } else {
-        prompt = `Translate "${word}" to ${targetLanguageName}. Provide only the translation, no explanations.`;
-    }
-    
-    fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: {
-            'x-api-key': apiKey,
-            'Content-Type': 'application/json',
-            'anthropic-version': '2023-06-01'
-        },
-        body: JSON.stringify({
-            model: model,
-            max_tokens: 100,
-            messages: [
-                {
-                    role: 'user',
-                    content: prompt
-                }
-            ]
-        })
-    })
-        .then(response => response.json())
-        .then(data => {
-            if (data.content && data.content[0] && data.content[0].text) {
-                const translation = data.content[0].text.trim();
-                const contentElement = boxElement.querySelector('.translation-content');
-                if (contentElement) {
-                    contentElement.innerHTML = `<div class="translation-text">${translation}</div>`;
-                }
-            } else {
-                showTranslationError(boxElement, 'No translation found');
-            }
-        })
-        .catch(error => {
-            console.error('Claude failed');
-            showTranslationError(boxElement, 'Translation failed');
-        });
-}
+    const apiKey = settings.apiKeys[provider];
+    if (!apiKey) return { error: `${providerNames[provider] || provider} API key required` };
+    const model = box.querySelector('.model-select')?.value || dynamicData.availableModels[provider]?.[0];
 
-// Gemini implementation with rate limiting
-function translateWithGemini(word, sentence, targetLang, boxElement) {
-    const apiKey = settings.apiKeys.gemini;
-    if (!apiKey) {
-        showTranslationError(boxElement, 'Gemini API key required');
-        return;
+    if (provider === 'deepl' || provider === 'microsoft' || provider === 'openai') {
+        const message = { action: 'translate', provider, word, sentence, targetLang, apiKey };
+        if (sourceLang) message.sourceLang = sourceLang;
+        if (provider === 'openai') message.model = model || 'gpt-3.5-turbo';
+        return chrome.runtime.sendMessage(message);
     }
-    
-    const modelSelect = boxElement.querySelector('.model-select');
-    // Use dynamic model data instead of hardcoded default
-    const availableModels = dynamicData.availableModels.gemini || ['gemini-1.5-flash'];
-    const model = modelSelect ? modelSelect.value : availableModels[0];
-    
-    // Use global languageNames instead of hardcoded short list
-    const targetLanguageName = languageNames[targetLang] || targetLang;
-    
-    let prompt;
-    if (sentence && sentence.trim() && sentence !== word) {
-        prompt = `Translate the word "${word}" to ${targetLanguageName}. Context sentence: "${sentence}". Provide only the translation, no explanations.`;
-    } else {
-        prompt = `Translate "${word}" to ${targetLanguageName}. Provide only the translation, no explanations.`;
+
+    if (provider === 'yandex') {
+        const direction = sourceLang ? `${sourceLang}-${targetLang}` : targetLang;
+        const params = new URLSearchParams({ key: apiKey, text: word, lang: direction });
+        const response = await fetch(`https://translate.yandex.net/api/v1.5/tr.json/translate?${params}`);
+        if (!response.ok) return { error: 'Translation failed' };
+        const data = await response.json();
+        return { translation: data.code === 200 ? data.text?.[0] : null };
     }
-    
-    // Queue the request to handle rate limiting
-    const geminiRequest = () => {
-        return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
+
+    const language = languageNames[targetLang] || targetLang;
+    const source = sourceLang ? ` from ${languageNames[sourceLang] || sourceLang}` : '';
+    const prompt = sentence?.trim() && sentence !== word
+        ? `Translate the word "${word}"${source} to ${language}. Context sentence: "${sentence}". Provide only the translation, no explanations.`
+        : `Translate "${word}"${source} to ${language}. Provide only the translation, no explanations.`;
+
+    if (provider === 'claude') {
+        const response = await fetch('https://api.anthropic.com/v1/messages', {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
+            headers: { 'x-api-key': apiKey, 'Content-Type': 'application/json', 'anthropic-version': '2023-06-01' },
             body: JSON.stringify({
-                contents: [
-                    {
-                        parts: [
-                            {
-                                text: prompt
-                            }
-                        ]
-                    }
-                ]
-            })
-        })
-            .then(response => response.json())
-            .then(data => {
-                if (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0]) {
-                    const translation = data.candidates[0].content.parts[0].text.trim();
-                    const contentElement = boxElement.querySelector('.translation-content');
-                    if (contentElement) {
-                        contentElement.innerHTML = `<div class="translation-text">${translation}</div>`;
-                    }
-                } else {
-                    showTranslationError(boxElement, 'No translation found');
-                }
-            })
-            .catch(error => {
-                console.error('Gemini failed');
-                showTranslationError(boxElement, 'Translation failed');
-            });
-    };
-    
-    queueGeminiRequest(geminiRequest);
-}
-
-// Show translation error
-function showTranslationError(boxElement, errorMessage) {
-    const contentElement = boxElement.querySelector('.translation-content');
-    if (contentElement) {
-        contentElement.innerHTML = `<div class="translation-error">${errorMessage}</div>`;
+                model: model || 'claude-3-sonnet-20240229',
+                max_tokens: 100,
+                messages: [{ role: 'user', content: prompt }],
+            }),
+        });
+        if (!response.ok) return { error: 'Translation failed' };
+        const data = await response.json();
+        return { translation: data.content?.[0]?.text?.trim() };
     }
+    if (provider === 'gemini') {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model || 'gemini-1.5-flash'}:generateContent?key=${apiKey}`;
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+        });
+        if (!response.ok) return { error: 'Translation failed' };
+        const data = await response.json();
+        return { translation: data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() };
+    }
+    return { error: 'Unsupported provider' };
 }
 
 // Initialize when DOM is loaded

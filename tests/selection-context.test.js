@@ -45,10 +45,12 @@ test('consecutive occurrences of a phrase keep their own sentence and offset', a
             [phrase, 'Even wachten bij het loket.', 'Even wachten op de bus. '.length],
         ]);
 
-        paragraph.innerHTML = 'De trein vertrekt. De <em>trein</em> naar Utrecht komt later.';
+        window.document.documentElement.lang = 'en';
+        paragraph.innerHTML = 'De trein vertrekt. De <em lang="nl">trein</em> naar Utrecht komt later.';
         await select(paragraph.querySelector('em').firstChild, 0, 3);
         expect(captured.at(-1)).toMatchObject({
             selectedText: 'trein',
+            languageCode: 'nl',
             sentence: 'De trein naar Utrecht komt later.',
         });
 

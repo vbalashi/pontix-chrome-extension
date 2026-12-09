@@ -20,7 +20,7 @@ cp src/html/* build/html/
 echo "✅ Copied HTML files"
 
 # Copy CSS files
-cp src/styles/* build/styles/
+cp -R src/styles/. build/styles/
 echo "✅ Copied CSS files"
 
 # Copy icons

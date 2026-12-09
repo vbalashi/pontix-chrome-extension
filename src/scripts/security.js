@@ -67,9 +67,44 @@ const panelCommandFields = new Map([
     ['disconnect2000nl', []],
     ['get2000nlSession', []],
     ['platformLookup', ['query', 'languageCode', 'contextText']],
-    ['platformTextTranslation', ['text', 'contextText', 'targetLanguageCode']],
+    ['platformSearch', ['query', 'languageCode']],
+    ['platformTextTranslation', ['text', 'contextText', 'sourceLanguageCode', 'targetLanguageCode']],
+    ['platformCardDraft', ['text', 'languageCode', 'contextText']],
+    ['platformSaveDraft', ['draft']],
+    ['platformCardAction', ['entryId', 'ownerId', 'operation', 'clientEventId', 'sourceBinding']],
     ['platformAction', ['sourceBinding', 'clientEventId', 'platformAction', 'learningAction', 'result', 'entryId', 'cardTypeId']],
 ]);
+
+const languagePattern = /^[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,3}$/i;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function validUuid(value) {
+    return typeof value === 'string' && uuidPattern.test(value);
+}
+
+function boundedString(value, max) {
+    return typeof value === 'string' && value.trim().length > 0 && value.length <= max;
+}
+
+function validPanelDraft(draft) {
+    if (!draft || !boundedString(draft.ownerId, 128) || !boundedString(draft.headword, 2000) ||
+        !boundedString(draft.definition, 8000) || !boundedString(draft.candidateId, 160) ||
+        !boundedString(draft.draftSetId, 160) || !Number.isSafeInteger(draft.revision) || draft.revision < 1 ||
+        typeof draft.languageCode !== 'string' || !languagePattern.test(draft.languageCode)) return false;
+    const limits = { notes: 4000, example: 4000, partOfSpeech: 100, model: 160, provider: 160, promptVersion: 160, contentFingerprint: 160 };
+    const fields = ['ownerId', 'headword', 'definition', 'candidateId', 'draftSetId', 'languageCode', 'revision', ...Object.keys(limits)];
+    return Object.keys(draft).every(key => fields.includes(key)) &&
+        Object.entries(limits).every(([key, max]) => typeof draft[key] === 'string' && draft[key].length <= max);
+}
+
+function validActionBinding(binding) {
+    return binding?.bindingVersion === 'pontix-selection-v1' && binding.frameId === 0 &&
+        Number.isSafeInteger(binding.tabId) && boundedString(binding.navigationId, 4096) &&
+        boundedString(binding.selectedText, 2000) && boundedString(binding.selectionHash, 160) &&
+        boundedString(binding.contextHash, 160) && Number.isSafeInteger(binding.charStart) &&
+        Number.isSafeInteger(binding.charEnd) && binding.charStart >= 0 && binding.charEnd >= binding.charStart &&
+        ['web_page', 'text_document', 'ebook'].includes(binding.source?.kind) && JSON.stringify(binding).length <= 16384;
+}
 
 function validatePanelCommand(message, sender, runtimeId, action) {
     if (!runtimeId || sender.id !== runtimeId || sender.url !== `chrome-extension://${runtimeId}/html/sidebar.html` || sender.frameId > 0) {
@@ -82,14 +117,23 @@ function validatePanelCommand(message, sender, runtimeId, action) {
     if (message.requestId !== undefined && (typeof message.requestId !== 'string' || message.requestId.length > 120)) {
         return { ok: false, error: 'invalid_request_id' };
     }
-    if (action === 'platformLookup' || action === 'platformTextTranslation') {
-        const text = action === 'platformLookup' ? message.query : message.text;
-        if (typeof text !== 'string' || !text.trim() || text.length > 2000 ||
+    if (action === 'platformCardAction' && (
+        !boundedString(message.ownerId, 128) || !validUuid(message.entryId) || !validUuid(message.clientEventId) ||
+        !['save', 'train', 'remember', 'forgot'].includes(message.operation) || !validActionBinding(message.sourceBinding))) {
+        return { ok: false, error: 'invalid_card_action' };
+    }
+    if (action === 'platformSaveDraft' && !validPanelDraft(message.draft)) return { ok: false, error: 'invalid_draft' };
+    if (['platformLookup', 'platformSearch', 'platformTextTranslation', 'platformCardDraft'].includes(action)) {
+        const input = action === 'platformLookup' || action === 'platformSearch' ? message.query : message.text;
+        if (!boundedString(input, 2000) ||
             (message.contextText !== undefined && (typeof message.contextText !== 'string' || message.contextText.length > 4000))) {
             return { ok: false, error: 'invalid_selection' };
         }
-        const language = action === 'platformLookup' ? message.languageCode : message.targetLanguageCode;
-        if (language !== undefined && (typeof language !== 'string' || !/^[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,3}$/i.test(language))) {
+        if (action === 'platformCardDraft' && (!message.languageCode || !boundedString(message.contextText, 4000))) {
+            return { ok: false, error: 'missing_draft_context' };
+        }
+        const languages = [message.sourceLanguageCode === 'auto' ? undefined : message.sourceLanguageCode, message.targetLanguageCode, message.languageCode];
+        if (languages.some(code => code !== undefined && (typeof code !== 'string' || !languagePattern.test(code)))) {
             return { ok: false, error: 'invalid_language' };
         }
     }
