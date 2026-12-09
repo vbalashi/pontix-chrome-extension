@@ -214,6 +214,12 @@ if (window.translatorExtensionLoaded) {
                 return;
             }
 
+            let focused = document.activeElement;
+            while (focused?.shadowRoot?.activeElement) {
+                focused = focused.shadowRoot.activeElement;
+            }
+            if (focused?.matches('input[type="password" i]')) return;
+
             const selection = window.getSelection();
             if (!selection) {
                 console.log("No selection object available");
@@ -250,7 +256,6 @@ if (window.translatorExtensionLoaded) {
                 try {
                     const expandedText = expandToCompleteWords(selection, selectedText);
                     if (expandedText && expandedText !== selectedText) {
-                        console.log("🔍 Expanded selection from:", selectedText, "to:", expandedText);
                         selectedText = expandedText;
                     }
                 } catch (e) {

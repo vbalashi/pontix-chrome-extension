@@ -1110,7 +1110,6 @@ async function syncToSupabase() {
         const currentGlobalSettings = getCurrentGlobalSettings();
         
         console.log('🔐 Debug - userPassword available:', !!userPassword);
-        console.log('🔐 Debug - globalSettings.apiKeys:', currentGlobalSettings.apiKeys);
         
         // Check if we have API keys but no password for encryption
         const hasApiKeys = Object.values(currentGlobalSettings.apiKeys || {}).some(key => key && key.trim() !== '');
@@ -2071,8 +2070,6 @@ function debugTranslator() {
     console.log('Current profile:', currentProfileName);
     console.log('Available profiles:', Object.keys(profiles));
     console.log('Profile settings (current):', profileSettings);
-    console.log('Global settings:', globalSettings);
-    console.log('Legacy settings object:', settings);
     console.log('Translation boxes in current profile:', profiles[currentProfileName]?.translationBoxes);
     console.log('Translation boxes in DOM:', translationsContainer ? translationsContainer.children.length : 'Container not found');
     
@@ -2357,7 +2354,6 @@ function loadSettings() {
     try {
         // Load non-secret user settings from sync and provider secrets from local storage.
         chrome.storage.sync.get(["translatorSettings", "translatorDynamicData"], (result) => {
-            console.log('LoadSettings: Storage query result:', result);
             
             if (chrome.runtime.lastError) {
                 console.error('LoadSettings: Chrome runtime error:', chrome.runtime.lastError);
@@ -2387,7 +2383,6 @@ function loadSettings() {
                     globalSettings.theme = result.translatorSettings.theme;
                 }
                 
-                console.log('LoadSettings: Final merged settings:', settings);
             } else {
                 console.log('LoadSettings: No saved settings found, using defaults');
             }
@@ -2501,14 +2496,16 @@ function redactSettingsForLog(value) {
 
 async function consumeEphemeralSelection() {
     if (!chrome?.runtime?.sendMessage) return;
+    const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!Number.isInteger(activeTab?.id)) return;
     const response = await chrome.runtime.sendMessage({
         version: 1,
+        tabId: activeTab.id,
         action: 'consumeSelectionSnapshot',
         requestId: `sidebar-${Date.now()}`
     });
     if (response?.success && response.selection) {
-        console.log('🔍 Found ephemeral text selection on startup');
-        handleBackgroundScriptMessage(response.selection, null, () => {});
+        displaySelection(response.selection);
     }
 }
 
@@ -2790,7 +2787,6 @@ function setupEventListeners() {
                 }
             }
             
-            console.log('Settings updated:', settings);
             saveSettings();
             
             // Update debug selection visibility
@@ -3254,86 +3250,19 @@ function setupEventListeners() {
         });
     }
     
-    // Listen for ephemeral messages from background script via session storage.
     chrome.storage.onChanged.addListener((changes, namespace) => {
-        if (namespace === 'session' && changes[SELECTION_STORAGE_KEY]) {
-            const newValue = changes[SELECTION_STORAGE_KEY].newValue;
-            if (newValue) {
-                console.log('🔍 Sidebar received ephemeral selection update');
-                handleBackgroundScriptMessage(newValue, null, () => {});
-                
-                chrome.storage.session.remove(SELECTION_STORAGE_KEY).catch(console.error);
-            }
+        if (namespace === 'session' && changes[SELECTION_STORAGE_KEY]?.newValue) {
+            consumeEphemeralSelection().catch(() => console.error('Failed to consume selection'));
         }
     });
-    
-    // Keep the runtime message listener for other types of messages (settings, etc.)
-    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-        // Handle non-textSelected messages here if needed
-        if (message.action !== 'textSelected') {
-            handleBackgroundScriptMessage(message, sender, sendResponse);
-            return true;
-        }
-        // For textSelected messages, we use storage instead
-        return false;
-    });
-    
-    console.log('SetupEventListeners: All event listeners set up successfully');
 }
 
-// Handle messages from background script (forwarded from content script)
-function handleBackgroundScriptMessage(message, sender, sendResponse) {
-    console.log('🔍 Sidebar received message from background:', message);
-    
-    const data = message;
-    if (!data) {
-        console.log('🚫 Message rejected due to no data:', data);
-        sendResponse({ success: false, error: 'No data' });
-        return;
-    }
-    
-    // Check if this is a forwarded message from the background script
-    if (data.source === 'backgroundScript' && data.action === 'textSelected') {
-        console.log('✅ Received text selection from background script:', data);
-        
-        currentWord = data.selectedText || '';
-        currentSentence = data.sentence || '';
-        
-        console.log('📝 Updated currentWord:', currentWord);
-        console.log('📝 Updated currentSentence:', currentSentence);
-        
-        // Update UI
-        if (selectionElement) {
-            if (data.error) {
-                selectionElement.textContent = data.error;
-            } else {
-                selectionElement.textContent = currentWord || 'Select text to translate';
-            }
-            console.log('✅ Updated selection element');
-        } else {
-            console.log('❌ Selection element not found');
-        }
-        
-        if (sentenceElement) {
-            sentenceElement.textContent = currentSentence || '';
-            console.log('✅ Updated sentence element');
-        } else {
-            console.log('❌ Sentence element not found');
-        }
-        
-        // Trigger translation with debouncing if we have text and no error
-        if (currentWord && !data.error) {
-            console.log('🎯 Triggering translation for:', currentWord);
-            debouncedTranslateAllBoxes();
-        }
-        
-        sendResponse({ success: true });
-        return;
-    }
-    
-    // Handle other message types as needed
-    console.log('🤔 Unhandled message type:', data);
-    sendResponse({ success: false, error: 'Unhandled message type' });
+function displaySelection(snapshot) {
+    currentWord = snapshot.selectedText || '';
+    currentSentence = snapshot.sentence || '';
+    if (selectionElement) selectionElement.textContent = snapshot.error || currentWord || 'Select text to translate';
+    if (sentenceElement) sentenceElement.textContent = currentSentence;
+    if (currentWord && !snapshot.error) debouncedTranslateAllBoxes();
 }
 
 // Translate all visible translation boxes
@@ -3591,7 +3520,7 @@ function addTranslationBox(provider, targetLang, model = null) {
         setTimeout(refreshLanguageDropdown, 1000);
         
         // Translate immediately if we have text
-        if (currentWord) {
+        if (currentWord && !translationDebounceTimer) {
             translateText(box, provider, targetLang);
         }
     };
@@ -3912,7 +3841,6 @@ function getFirstEnabledProvider() {
 function translateText(boxElement, provider, targetLang) {
     if (!currentWord) return;
     
-    console.log(`Translating "${currentWord}" using ${provider} to ${targetLang}`);
     
     const contentElement = boxElement.querySelector('.translation-content');
     if (contentElement) {
@@ -3966,20 +3894,13 @@ function translateWithGoogle(word, sentence, targetLang, boxElement) {
             }
         })
         .catch(error => {
-            console.error('Google Translate error:', error);
+            console.error('Google Translate failed');
             showTranslationError(boxElement, 'Translation failed');
         });
 }
 
 // DeepL implementation
 function translateWithDeepL(word, sentence, targetLang, boxElement) {
-    console.log('🔍 DeepL translation started:', {
-        word: word,
-        sentence: sentence,
-        targetLang: targetLang,
-        hasApiKey: !!settings.apiKeys.deepl
-    });
-    
     const apiKey = settings.apiKeys.deepl;
     if (!apiKey) {
         console.error('❌ DeepL API key missing');
@@ -3999,19 +3920,17 @@ function translateWithDeepL(word, sentence, targetLang, boxElement) {
         apiKey: apiKey
     })
     .then(result => {
-        console.log('📨 DeepL response received:', result);
         if (result.success) {
             const contentElement = boxElement.querySelector('.translation-content');
             if (contentElement) {
                 contentElement.innerHTML = `<div class="translation-text">${result.translation}</div>`;
             }
         } else {
-            console.error('❌ DeepL translation failed:', result.error);
             showTranslationError(boxElement, result.error || 'Translation failed');
         }
     })
     .catch(error => {
-        console.error('❌ DeepL promise chain error:', error);
+        console.error('❌ DeepL promise chain failed');
         showTranslationError(boxElement, 'Translation failed');
     });
 }
@@ -4046,7 +3965,7 @@ function translateWithYandex(word, sentence, targetLang, boxElement) {
             }
         })
         .catch(error => {
-            console.error('Yandex Translate error:', error);
+            console.error('Yandex Translate failed');
             showTranslationError(boxElement, 'Translation failed');
         });
 }
@@ -4085,7 +4004,7 @@ function translateWithOpenAI(word, sentence, targetLang, boxElement) {
         }
     })
     .catch(error => {
-        console.error('OpenAI error:', error);
+        console.error('OpenAI failed');
         showTranslationError(boxElement, 'Translation failed');
     });
 }
@@ -4144,7 +4063,7 @@ function translateWithClaude(word, sentence, targetLang, boxElement) {
             }
         })
         .catch(error => {
-            console.error('Claude error:', error);
+            console.error('Claude failed');
             showTranslationError(boxElement, 'Translation failed');
         });
 }
@@ -4204,7 +4123,7 @@ function translateWithGemini(word, sentence, targetLang, boxElement) {
                 }
             })
             .catch(error => {
-                console.error('Gemini error:', error);
+                console.error('Gemini failed');
                 showTranslationError(boxElement, 'Translation failed');
             });
     };
