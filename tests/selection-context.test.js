@@ -1,6 +1,5 @@
-const fs = require('node:fs');
-const path = require('node:path');
 const { JSDOM } = require('jsdom');
+const loadContent = require('./fixtures/loadContent.cjs');
 
 test('consecutive occurrences of a phrase keep their own sentence and offset', async () => {
     const dom = new JSDOM('<p>Even wachten op de bus.  Even wachten bij het loket.</p>', {
@@ -18,7 +17,7 @@ test('consecutive occurrences of a phrase keep their own sentence and offset', a
             },
         };
         window.console.log = jest.fn();
-        window.eval(fs.readFileSync(path.join(__dirname, '../src/scripts/content.js'), 'utf8'));
+        loadContent(window);
         await new Promise(resolve => window.addEventListener('load', resolve, { once: true }));
 
         async function select(node, start, end) {

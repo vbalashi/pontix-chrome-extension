@@ -3,6 +3,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { JSDOM } = require('jsdom');
+const loadContent = require('./fixtures/loadContent.cjs');
 
 const scripts = path.join(__dirname, '../src/scripts');
 
@@ -30,7 +31,7 @@ test.each(['password', 'text'])('filters the %s input before reading its selecti
         const sendMessage = jest.fn().mockResolvedValue({});
         window.chrome = { runtime: { sendMessage } };
         window.console.log = jest.fn();
-        window.eval(fs.readFileSync(path.join(scripts, 'content.js'), 'utf8'));
+        loadContent(window);
         await new Promise(resolve => window.addEventListener('load', resolve, { once: true }));
         const field = window.document.querySelector('input');
         field.type = type;
@@ -64,7 +65,7 @@ test('the original page confirms its opaque selection document only to the worke
             onMessage: { addListener(listener) { handle = listener; } }, sendMessage,
         } };
         window.console.log = jest.fn();
-        window.eval(fs.readFileSync(path.join(scripts, 'content.js'), 'utf8'));
+        loadContent(window);
         await new Promise(resolve => window.addEventListener('load', resolve, { once: true }));
         const range = window.document.createRange();
         range.selectNodeContents(window.document.querySelector('p'));
