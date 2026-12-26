@@ -136,3 +136,110 @@ test('unknown language gates dictionary actions and selection changes cancel pen
         expect(byId('connect-result').textContent).toBe('');
     } finally { dom.window.close(); }
 });
+
+test('lookup and contextual translation coexist in either order and refresh only the saved card', async () => {
+    const entry = {
+        entryId: 'desk', ownerId: 'owner', matchRelation: 'exact',
+        headword: 'bureau', definition: 'Een tafel om aan te werken.', actions: ['train'],
+    };
+    let translated = 0;
+    let learned = false;
+    const { dom, panel, send, byId } = await openPanel(message => {
+        if (message.action === 'platformTextTranslation') {
+            return { success: true, result: { status: 'ready', translatedText: 'desk ' + ++translated } };
+        }
+        if (message.action === 'platformLookup') {
+            return { success: true, result: { items: [{ ...entry, actions: learned ? ['remember'] : ['train'] }] } };
+        }
+        if (message.action === 'platformCardAction') {
+            learned = true;
+            return { success: true, result: { entryId: entry.entryId } };
+        }
+        return { success: false };
+    });
+    try {
+        panel.setSelection('bureau', 'Ik zit aan mijn bureau.', 'nl', { ...binding, selectedText: 'bureau' });
+        const result = byId('connect-result');
+        const click = async id => { byId(id).click(); await tick(); };
+        expect(send).toHaveBeenCalledTimes(1);
+        await click('connect-translate');
+        await click('connect-lookup');
+        expect(result.textContent).toContain('desk 1');
+        expect(result.textContent).toContain(entry.definition);
+        const train = result.querySelector('[data-connect-action=learn]');
+        await click('connect-translate');
+        expect(result.textContent).not.toContain('desk 1');
+        expect(result.textContent).toContain('desk 2');
+        expect(result.textContent).toContain(entry.definition);
+        await click('connect-search');
+        expect(result.textContent).toContain('Try again.');
+        expect(result.textContent).toContain('desk 2');
+        expect(result.textContent).toContain(entry.definition);
+
+        train.click();
+        await tick();
+        expect(result.textContent).toContain('Added to training.');
+        expect(result.textContent).toContain('desk 2');
+        expect(result.querySelector('[data-connect-action=remember]')).not.toBeNull();
+        train.click();
+        expect(send.mock.calls.filter(([m]) => m.action === 'platformCardAction')).toHaveLength(1);
+        panel.setSelection('bureau', 'Ik zit aan mijn bureau.', 'fr', binding);
+        expect(result.textContent).toBe('');
+    } finally { dom.window.close(); }
+});
+
+test('a late answer for another page cannot overwrite current results, and logout clears every answer', async () => {
+    let finish;
+    const { dom, panel, byId } = await openPanel(message => {
+        if (message.action === 'platformLookup') return new Promise(resolve => { finish = resolve; });
+        if (message.action === 'platformTextTranslation') return { success: true, result: { translatedText: 'desk' } };
+        return { success: false, status: 401 };
+    });
+    try {
+        const result = byId('connect-result');
+        panel.setSelection('bank', 'Een bank.', 'nl', binding);
+        byId('connect-lookup').click();
+        panel.setSelection('bureau', 'Een bureau.', 'nl');
+        byId('connect-translate').click();
+        await tick();
+        finish({ success: true, result: { items: [{ headword: 'bank' }] } });
+        await tick();
+        expect(result.textContent).toContain('desk');
+        expect(result.textContent).not.toContain('bank');
+        byId('connect-search').click();
+        await tick();
+        expect(result.textContent).toBe('');
+        expect(byId('connect-sign-in').hidden).toBe(false);
+    } finally { dom.window.close(); }
+});
+
+test('shares the heading for exact senses while keeping actions separate and discarding a changed account', async () => {
+    const common = { ownerId: 'old', headword: 'bank', partOfSpeech: 'noun', matchRelation: 'exact' };
+    const items = [
+        { ...common, entryId: 'seat', actions: ['train'], definition: 'seat' },
+        { ...common, entryId: 'money', actions: ['save'], definition: 'financial institution' },
+    ];
+    const { dom, panel, send, byId } = await openPanel(message => {
+        if (message.action === 'platformLookup') return { success: true, result: { items } };
+        if (message.action === 'platformTextTranslation') return { success: true, result: { translatedText: 'sofa' } };
+        return { success: false, error: '2000nl_session_changed' };
+    });
+    try {
+        panel.setSelection('bank', 'Een bank.', 'nl', binding);
+        byId('connect-lookup').click();
+        await tick();
+        byId('connect-translate').click();
+        await tick();
+        const result = byId('connect-result');
+        expect(result.querySelectorAll('.connect-entry-header')).toHaveLength(1);
+        const entries = result.querySelectorAll('.connect-entry');
+        expect(entries[0].querySelector('button').dataset.connectAction).toBe('learn');
+        expect(entries[1].querySelector('button').dataset.connectAction).toBe('save');
+        entries[1].querySelector('button').click();
+        await tick();
+        expect(send.mock.calls.at(-1)[0]).toMatchObject({ entryId: 'money', operation: 'save' });
+        expect(result.textContent).toContain('account has changed');
+        expect(result.textContent).not.toContain('sofa');
+        expect(result.querySelector('button')).toBeNull();
+    } finally { dom.window.close(); }
+});

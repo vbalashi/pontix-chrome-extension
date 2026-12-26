@@ -2658,17 +2658,61 @@ function updateSettingsUI() {
         }
     }
     
-    // Update debug selection visibility
-    updateDebugSelectionVisibility();
+    renderContext();
     
     console.log('UpdateSettingsUI: UI update complete');
 }
 
-// Update debug selection visibility
-function updateDebugSelectionVisibility() {
-    // The selection is now the primary reading surface in every provider mode.
-    // The existing preference expands context for long sentences.
-    document.querySelector('.selected-word-container')?.classList.toggle('expanded-context', Boolean(settings.debugSelection));
+// A binding can describe a larger block than the displayed sentence. Highlight a
+// repeated word only when its uncapped offset matches the sentence exactly.
+function selectedOccurrence(sentence, word, binding) {
+    const first = sentence.indexOf(word);
+    if (first === sentence.lastIndexOf(word)) return first;
+    const start = binding?.charStart;
+    const end = binding?.charEnd;
+    return Number.isInteger(start) && start >= 0 && start < 500 && end === start + word.length &&
+        sentence.slice(start, end) === word ? start : -1;
+}
+
+function renderContext(expanded = false) {
+    if (!sentenceElement) return;
+    const sentence = currentWord && currentSentence !== currentWord ? currentSentence : '';
+    const start = selectedOccurrence(sentence, currentWord, selectionBinding);
+    const toggle = document.getElementById('toggle-context');
+    const previewLength = Math.max(140, currentWord.length + 36);
+    const long = sentence.length > previewLength;
+    if (toggle) {
+        toggle.hidden = !long || settings.debugSelection;
+        toggle.setAttribute('aria-expanded', String(expanded));
+        toggle.textContent = expanded ? 'Show less' : 'Show full sentence';
+    }
+
+    // Centre long previews on the actual selection without changing request data.
+    let left = 0, right = sentence.length;
+    if (long && toggle && !settings.debugSelection && !expanded) {
+        const padding = Math.floor((previewLength - currentWord.length) / 2);
+        left = Math.max(0, Math.min(start - padding, sentence.length - previewLength));
+        right = left + previewLength;
+        if (left > 0) {
+            left += sentence.slice(left, start).match(/^\S*\s+/u)?.[0].length || 0;
+            if (/[\uDC00-\uDFFF]/u.test(sentence[left])) left--;
+        }
+        if (right < sentence.length) {
+            const tail = sentence.slice(Math.max(left, start + currentWord.length), right);
+            right -= tail.match(/\s+\S*$/u)?.[0].length || 0;
+            if (/[\uD800-\uDBFF]/u.test(sentence[right - 1])) right++;
+        }
+    }
+    const prefix = left ? '…' : '';
+    const suffix = right < sentence.length ? '…' : '';
+    if (start < 0 || !currentWord) {
+        sentenceElement.textContent = prefix + sentence.slice(left, right) + suffix;
+        return;
+    }
+    const mark = document.createElement('mark');
+    mark.textContent = currentWord;
+    sentenceElement.replaceChildren(prefix + sentence.slice(left, start), mark,
+        sentence.slice(start + currentWord.length, right) + suffix);
 }
 
 // Setup event listeners
@@ -2691,11 +2735,14 @@ function setupEventListeners() {
             opener = button;
             if (button.hasAttribute('data-open-settings')) {
                 settingsPage.querySelector('details.provider-settings-section').open = true;
+                settingsPage.querySelector('.page-content').scrollTop = 0;
             }
             showSettings(true);
         });
     }
     backButton.addEventListener('click', () => showSettings(false));
+    const contextToggle = document.getElementById('toggle-context');
+    contextToggle.addEventListener('click', () => renderContext(contextToggle.getAttribute('aria-expanded') !== 'true'));
 
     // Theme selection
     const themeSelect = document.getElementById('theme-select');
@@ -2781,8 +2828,7 @@ function setupEventListeners() {
             profileSettings.layoutMode = settings.layoutMode;
             saveSettings();
             
-            // Update debug selection visibility
-            updateDebugSelectionVisibility();
+            renderContext();
             
             // Show saving feedback
             saveSettingsButton.textContent = 'Saving...';
@@ -2876,7 +2922,7 @@ function setupEventListeners() {
                 // Show success feedback
                 saveSettingsButton.textContent = 'Saved!';
                 setTimeout(() => {
-                    saveSettingsButton.textContent = 'Save Settings';
+                    saveSettingsButton.textContent = 'Save';
                     saveSettingsButton.disabled = false;
                 }, 2000);
                 
@@ -2884,7 +2930,7 @@ function setupEventListeners() {
                 console.error('Error during settings save:', error);
                 saveSettingsButton.textContent = 'Error!';
                 setTimeout(() => {
-                    saveSettingsButton.textContent = 'Save Settings';
+                    saveSettingsButton.textContent = 'Save';
                     saveSettingsButton.disabled = false;
                 }, 2000);
             }
@@ -2914,7 +2960,7 @@ function setupEventListeners() {
         debugSelectionCheckbox.addEventListener('change', (e) => {
             console.log('Debug selection checkbox changed:', e.target.checked);
             settings.debugSelection = e.target.checked;
-            updateDebugSelectionVisibility();
+            renderContext();
             // Also save the setting immediately
             saveSettings();
         });
@@ -3255,7 +3301,9 @@ function displaySelection(snapshot) {
         selectionElement.textContent = snapshot.error || currentWord || 'Select a word or phrase';
         selectionElement.classList.toggle('selection-placeholder', !currentWord);
     }
-    if (sentenceElement) sentenceElement.textContent = currentSentence;
+    renderContext();
+    const readingPane = document.querySelector('#main-page .page-content');
+    if (readingPane) readingPane.scrollTop = 0;
     updatePanelSelection();
     if (currentWord && !snapshot.error && personalProvidersEnabled()) debouncedTranslateAllBoxes();
 }
@@ -4610,7 +4658,7 @@ async function handleSecurityAudit() {
                     message += `• 🚨 Plain text: ${result.summary.plaintext_locations}\n\n`;
                 }
                 
-                message += '⚠️ Use "Clean Plaintext API Keys" to fix these security issues.\n';
+                message += '⚠️ Use "Remove unencrypted keys" to fix these security issues.\n';
                 message += '📝 You will need to re-enter your API keys after cleanup.';
                 
                 showSecurityMessage(message, 'error');
@@ -4621,7 +4669,7 @@ async function handleSecurityAudit() {
         showSecurityMessage('Security audit failed due to an unexpected error.', 'error');
     } finally {
         auditButton.disabled = false;
-        auditButton.textContent = '🔍 Audit Database Security';
+        auditButton.textContent = 'Check key storage';
     }
 }
 
@@ -4718,7 +4766,7 @@ async function handleCleanupPlaintext() {
         showSecurityMessage('Security cleanup failed due to an unexpected error.', 'error');
     } finally {
         cleanupButton.disabled = false;
-        cleanupButton.textContent = '🧹 Clean Plaintext API Keys';
+        cleanupButton.textContent = 'Remove unencrypted keys';
     }
 }
 

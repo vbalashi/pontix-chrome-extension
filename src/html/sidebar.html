@@ -37,34 +37,27 @@
                 <p id="source-language-status" class="language-status" role="status"></p>
                 <section class="selected-word-container" aria-label="Selected text and sentence">
                     <p class="selection-label">From the page</p>
-                    <div class="selected-text selection-placeholder" id="selection">Select a word or phrase</div>
-                    <div class="context-sentence" id="sentence"></div>
+                    <h1 class="selected-text selection-placeholder" id="selection" dir="auto">Select a word or phrase</h1>
+                    <div class="context-sentence" id="sentence" dir="auto"></div>
+                    <button class="text-button" type="button" id="toggle-context" aria-controls="sentence" aria-expanded="false" hidden>Show full sentence</button>
                 </section>
-
-                <div class="sources-heading">
-                    <h1>Sources</h1>
-                    <button class="text-button" type="button" data-open-settings>Configure</button>
-                </div>
 
                 <section id="connect-panel" aria-label="2000NL dictionary and translation">
                     <header class="source-card-header">
                         <h2><span class="icon icon-book" aria-hidden="true"></span>2000NL</h2>
-                        <span class="source-kind">No separate key</span>
-                    </header>
-                    <div class="connect-account">
-                        <p id="connect-status" role="status">Checking connection…</p>
-                        <button class="secondary-button" id="connect-sign-in" disabled>Sign in to 2000NL</button>
                         <button class="text-button" id="connect-sign-out" hidden>Disconnect</button>
-                    </div>
-                    <div id="connect-result" role="status" aria-live="polite"></div>
+                    </header>
+                    <p id="connect-status" role="status">Checking connection…</p>
+                    <button class="primary-button" id="connect-sign-in" disabled>Sign in to 2000NL</button>
                     <div class="connect-actions">
-                        <button class="primary-button" id="connect-lookup" disabled>Dictionary lookup</button>
-                        <button class="secondary-button" id="connect-translate" disabled>Translate with context</button>
+                        <button class="primary-button" id="connect-lookup" disabled>Dictionary</button>
+                        <button class="secondary-button" id="connect-translate" aria-label="Translate in context" disabled>Translate</button>
                         <button class="text-button" id="connect-search" disabled>Find examples</button>
-                        <button class="text-button" id="connect-generate" disabled>Generate card</button>
+                        <button class="text-button" id="connect-generate" aria-label="Draft a card with AI" disabled><span class="icon icon-sparkles" aria-hidden="true"></span>Draft a card</button>
                     </div>
-                    <p class="connect-help">Requests use your selection and its sentence. Learning actions may also include the page source.</p>
-                    <p id="connect-language-hint" class="connect-help" hidden>Choose a source language for dictionary lookup, examples and card generation.</p>
+                    <p id="connect-language-hint" class="connect-help" hidden>Choose a source language to look up words, find examples or draft a card.</p>
+                    <p class="connect-help">Requests share text and context with 2000NL. Card actions may include the page address.</p>
+                    <div id="connect-result" aria-live="polite"></div>
                 </section>
 
                 <div id="personal-providers" hidden>
@@ -73,7 +66,7 @@
                         <button id="add-translation-button">+ Add source</button>
                     </div>
                 </div>
-                <button type="button" id="configure-sources" class="text-button" data-open-settings>+ Configure personal sources</button>
+                <button type="button" id="configure-sources" class="text-button" data-open-settings>Set up other translators</button>
             </div>
         </div>
 
@@ -84,38 +77,19 @@
                     <span class="icon icon-back" aria-hidden="true"></span>
                 </button>
                 <h1 class="page-title">Settings</h1>
-
+                <button id="save-settings">Save</button>
             </div>
 
             <div class="page-content">
-                <h2 class="settings-heading">Workspace</h2>
-                <details class="settings-group profile-management-section">
-                    <summary><span class="settings-icon icon icon-folder" aria-hidden="true"></span><span class="settings-row-label">Profiles<small>Load and save your workspace</small></span><span class="icon icon-next" aria-hidden="true"></span></summary>
-                    <div class="settings-group-content">
-                    <div class="profile-controls">
-                    <select class="profile-dropdown" id="profile-dropdown" title="Select profile">
-                        <option value="" disabled selected>Select profile</option>
-                        <option value="__create_new__">Create new...</option>
-                    </select>
-                    <button class="profile-button load-button" id="load-profile-button" title="Load profile">Load</button>
-                    <button class="profile-button save-button" id="save-profile-button" title="Save profile">Save</button>
-                </div>
-<div class="profiles-list" id="profiles-list">
-                        <!-- Profiles will be dynamically populated -->
-                    </div>
-                    <div class="profile-actions">
-                        <button id="create-profile-button" class="secondary-button">Create New Profile</button>
-                    </div>
-                    </div>
-                </details>
+                <h2 class="settings-heading">Reading</h2>
                 <details class="settings-group provider-settings-section">
-                    <summary><span class="settings-icon icon icon-layers" aria-hidden="true"></span><span class="settings-row-label">Sources and translation<small>Personal providers and API keys</small></span><span class="icon icon-next" aria-hidden="true"></span></summary>
+                    <summary><span class="settings-icon icon icon-layers" aria-hidden="true"></span><span class="settings-row-label">Translators<small>Auto-translate and API keys</small></span><span class="icon icon-next" aria-hidden="true"></span></summary>
                     <div class="settings-group-content">
                     <label class="personal-opt-in">
                         <input type="checkbox" id="personal-enabled">
-                        Automatically translate selections with my personal providers
+                        Translate selections automatically
                     </label>
-                    <p class="input-help">When enabled, each provider in your panel receives the selection automatically. This works alongside 2000NL.</p>
+                    <p class="input-help">Each translator in your panel will receive the selected text. AI translators also receive the sentence. Requests to 2000NL stay manual.</p>
 <div class="provider-setting" data-provider="google">
                         <div class="provider-enable">
                             <input type="checkbox" id="enable-google" checked>
@@ -188,9 +162,64 @@
                     </div>
                     </div>
                 </details>
-                <h2 class="settings-heading">Application</h2>
+                <details class="settings-group general-settings-section">
+                    <summary><span class="settings-icon icon icon-moon" aria-hidden="true"></span><span class="settings-row-label">Reading preferences<small>Theme and text selection</small></span><span class="icon icon-next" aria-hidden="true"></span></summary>
+                    <div class="settings-group-content">
+                    <div class="setting-row">
+                        <div class="theme-selector">
+                            <label for="theme-select">Theme:</label>
+                            <select id="theme-select" class="theme-select">
+                                <option value="system">System</option>
+                                <option value="light">Light</option>
+                                <option value="dark">Dark</option>
+                            </select>
+                        </div>
+                        <span class="input-help">Choose your preferred theme or follow system settings</span>
+                    </div>
+                    <div class="setting-row">
+                        <label for="max-word-count">Maximum words to translate:</label>
+                        <div class="number-input-container">
+                            <input type="number" id="max-word-count" min="1" max="100" value="25" step="1">
+                            <span class="input-help">Longer selections will not be sent for translation.</span>
+                        </div>
+                    </div>
+                    <div class="setting-row">
+                        <div class="checkbox-container">
+                            <input type="checkbox" id="debug-selection">
+                            <label for="debug-selection">Show full context sentence</label>
+                        </div>
+                    </div>
+                    <div class="setting-row">
+                        <div class="checkbox-container">
+                            <input type="checkbox" id="layout-mode">
+                            <label for="layout-mode">Shift page when sidebar opens</label>
+                        </div>
+                        <span class="input-help">Leave off to keep the panel over the page.</span>
+                    </div>
+                    </div>
+                </details>
+                <h2 class="settings-heading">Profiles and privacy</h2>
+                <details class="settings-group profile-management-section">
+                    <summary><span class="settings-icon icon icon-folder" aria-hidden="true"></span><span class="settings-row-label">Profiles<small>Save or switch your reading setup</small></span><span class="icon icon-next" aria-hidden="true"></span></summary>
+                    <div class="settings-group-content">
+                    <div class="profile-controls">
+                    <select class="profile-dropdown" id="profile-dropdown" title="Select profile">
+                        <option value="" disabled selected>Select profile</option>
+                        <option value="__create_new__">Create new...</option>
+                    </select>
+                    <button class="profile-button load-button" id="load-profile-button" title="Load profile">Load</button>
+                    <button class="profile-button save-button" id="save-profile-button" title="Save profile">Save</button>
+                </div>
+<div class="profiles-list" id="profiles-list">
+                        <!-- Profiles will be dynamically populated -->
+                    </div>
+                    <div class="profile-actions">
+                        <button id="create-profile-button" class="secondary-button">Create New Profile</button>
+                    </div>
+                    </div>
+                </details>
                 <details class="settings-group cloud-sync-section">
-                    <summary><span class="settings-icon icon icon-account" aria-hidden="true"></span><span class="settings-row-label">Pontix cloud sync<small>Sync profiles and preferences</small></span><span class="icon icon-next" aria-hidden="true"></span></summary>
+                    <summary><span class="settings-icon icon icon-account" aria-hidden="true"></span><span class="settings-row-label">Pontix cloud sync<small>A separate login for profile sync</small></span><span class="icon icon-next" aria-hidden="true"></span></summary>
                     <div class="settings-group-content">
                     <div class="auth-status" id="auth-status">
                     <span class="sync-indicator" id="sync-indicator">Local</span>
@@ -198,7 +227,7 @@
 <div class="auth-container" id="auth-container">
                         <!-- Local Mode State -->
                         <div class="auth-local-mode hidden" id="auth-local-mode">
-                            <p class="auth-description">🔧 Extension running in local mode. Enable cloud sync to save settings and profiles across devices.</p>
+                            <p class="auth-description">Settings and profiles are on this device. Enable cloud sync to use them on other devices.</p>
                             <div class="auth-buttons">
                                 <button id="enable-cloud-sync-button" class="primary-button">Enable Cloud Sync</button>
                             </div>
@@ -317,54 +346,17 @@
                     </div>
                     </div>
                 </details>
-                <details class="settings-group general-settings-section">
-                    <summary><span class="settings-icon icon icon-moon" aria-hidden="true"></span><span class="settings-row-label">Appearance and behavior<small>Theme and selection preferences</small></span><span class="icon icon-next" aria-hidden="true"></span></summary>
-                    <div class="settings-group-content">
-                    <div class="setting-row">
-                        <div class="theme-selector">
-                            <label for="theme-select">Theme:</label>
-                            <select id="theme-select" class="theme-select">
-                                <option value="system">System</option>
-                                <option value="light">Light</option>
-                                <option value="dark">Dark</option>
-                            </select>
-                        </div>
-                        <span class="input-help">Choose your preferred theme or follow system settings</span>
-                    </div>
-                    <div class="setting-row">
-                        <label for="max-word-count">Maximum words to translate:</label>
-                        <div class="number-input-container">
-                            <input type="number" id="max-word-count" min="1" max="100" value="25" step="1">
-                            <span class="input-help">Complete sentences are always allowed regardless of word count</span>
-                        </div>
-                    </div>
-                    <div class="setting-row">
-                        <div class="checkbox-container">
-                            <input type="checkbox" id="debug-selection">
-                            <label for="debug-selection">Show full context sentence</label>
-                        </div>
-                    </div>
-                    <div class="setting-row">
-                        <div class="checkbox-container">
-                            <input type="checkbox" id="layout-mode">
-                            <label for="layout-mode">Shift page when sidebar opens</label>
-                        </div>
-                        <span class="input-help">Unchecked: Overlay mode (default) | Checked: Shift page mode</span>
-                    </div>
-                    </div>
-                </details>
                 <details class="settings-group security-section">
                     <summary><span class="settings-icon icon icon-shield" aria-hidden="true"></span><span class="settings-row-label">Key security<small>Audit provider key storage</small></span><span class="icon icon-next" aria-hidden="true"></span></summary>
                     <div class="settings-group-content">
                     <div class="security-actions">
-                        <button id="audit-security" class="secondary-button">🔍 Audit Database Security</button>
-                        <button id="cleanup-plaintext" class="secondary-button">🧹 Clean Plaintext API Keys</button>
+                        <button id="audit-security" class="secondary-button">Check key storage</button>
+                        <button id="cleanup-plaintext" class="secondary-button">Remove unencrypted keys</button>
                     </div>
                     <div class="security-message" id="security-message" style="display: none;"></div>
                     </div>
                 </details>
                 <div class="settings-actions">
-                    <button id="save-settings">Save Settings</button>
                     <button id="update-languages-models" class="secondary-button">Update Languages & Models</button>
                 </div>
             </div>

@@ -10,6 +10,15 @@ function createConnectedPanel() {
     const generate = byId('connect-generate');
     const result = byId('connect-result');
 
+    // Each operation replaces only its own answer for the current selection.
+    // The latest requested answer stays next to the controls, above earlier ones.
+    const answers = {
+        platformTextTranslation: document.createElement('section'),
+        platformLookup: document.createElement('section'),
+        platformSearch: document.createElement('section'),
+        platformCardDraft: document.createElement('section'),
+    };
+
     let connected = false;
     let authBusy = true;
     let working = false;
@@ -33,7 +42,7 @@ function createConnectedPanel() {
         lookup.disabled = search.disabled = generate.disabled = unavailable || !language;
         translate.disabled = unavailable;
         byId('connect-language-hint').hidden = !connected || !selection || Boolean(language);
-        for (const button of result.querySelectorAll('button')) button.disabled = unavailable;
+        for (const button of result.querySelectorAll('[data-connect-action]')) button.disabled = unavailable;
     }
 
     function resetResult() {
@@ -41,6 +50,7 @@ function createConnectedPanel() {
         clearTimeout(retryTimer);
         working = false;
         result.replaceChildren();
+        for (const answer of Object.values(answers)) answer.replaceChildren();
         updateControls();
     }
 
@@ -48,7 +58,7 @@ function createConnectedPanel() {
         const next = session?.connected === true;
         if (connected !== next) resetResult();
         connected = next;
-        status.textContent = connected ? 'Connected to 2000NL' : 'Sign in for dictionary lookup and translation.';
+        status.textContent = connected ? '' : 'Look up words, translate in context and add cards to your training.';
     }
 
     async function updateSession(action) {
@@ -90,15 +100,17 @@ function createConnectedPanel() {
         return element;
     }
 
-    function sectionFor(headword, partOfSpeech) {
+    function sectionFor(parent, headword, partOfSpeech) {
         const section = document.createElement('div');
         section.className = 'connect-entry';
-        result.append(section);
-        const header = document.createElement('div');
-        header.className = 'connect-entry-header';
-        section.append(header);
-        appendText(header, 'strong', headword);
-        appendText(header, 'small', partOfSpeech);
+        parent.append(section);
+        if (headword) {
+            const header = document.createElement('div');
+            header.className = 'connect-entry-header';
+            section.append(header);
+            appendText(header, 'strong', headword);
+            appendText(header, 'small', partOfSpeech);
+        }
         return section;
     }
 
@@ -106,7 +118,9 @@ function createConnectedPanel() {
         const button = appendText(parent, 'button', label, 'secondary-button');
         button.type = 'button';
         button.dataset.connectAction = operation === 'train' ? 'learn' : operation;
-        button.addEventListener('click', onClick);
+        button.addEventListener('click', () => {
+            if (result.contains(button)) onClick();
+        });
         return button;
     }
 
@@ -118,10 +132,13 @@ function createConnectedPanel() {
         if (response?.status === 401 || ['missing_2000nl_session', 'missing_refresh_token', 'invalid_grant'].includes(response?.error)) {
             showSession(null);
             status.textContent = 'Your 2000NL session has ended. Sign in again.';
+        } else if (response?.error === '2000nl_session_changed') {
+            resetResult();
+            answers.platformLookup.textContent = 'The connected account has changed. Look up the word again.';
+            result.prepend(answers.platformLookup);
         } else {
             const messages = {
                 stale_selection: 'Select the text again on the original page.',
-                '2000nl_session_changed': 'The connected account has changed. Look up the word again.',
                 translation_disabled: 'Choose a translation language in your 2000NL account settings.',
                 personal_meaning_allowance_exhausted: 'Your personal dictionary allowance is full.',
                 generated_entry_provider_not_configured: 'Card generation is unavailable on 2000NL.',
@@ -149,16 +166,20 @@ function createConnectedPanel() {
             }
             // Refresh capabilities after a confirmed write. Never replay the mutation to refresh the view.
             saved = true;
-            for (const button of result.querySelectorAll('button')) button.remove();
+            for (const button of result.querySelectorAll('[data-connect-action]')) button.remove();
             feedback.textContent = confirmation;
             const refreshed = await command('platformLookup', lookupFields());
             if (ownerRevision !== revision) return;
             if (refreshed?.success && Array.isArray(refreshed.result?.items)) {
-                result.replaceChildren();
-                appendText(result, 'p', confirmation, 'connect-feedback');
+                answers.platformCardDraft.remove();
+                answers.platformCardDraft.replaceChildren();
+                const dictionary = answers.platformLookup;
+                dictionary.replaceChildren();
+                result.prepend(dictionary);
+                appendText(dictionary, 'p', confirmation, 'connect-feedback');
                 renderEntries(refreshed.result.items);
             } else {
-                feedback.textContent = confirmation + ' Look up the word again to refresh the entry.';
+                showError(refreshed, feedback, confirmation + ' Look up the word again to refresh the entry.');
             }
         } catch {
             if (ownerRevision === revision) {
@@ -175,18 +196,30 @@ function createConnectedPanel() {
     }
 
     function renderEntries(items) {
-        if (!items.length) appendText(result, 'p', 'No dictionary entries found.');
-        const labels = { save: 'Save to my dictionary', train: 'Add to training', remember: 'Remember', forgot: 'Forgot' };
+        const dictionary = answers.platformLookup;
+        if (!items.length) appendText(dictionary, 'p', 'No dictionary entries found. Try drafting a card.');
+        const labels = { train: 'Start learning', save: 'Save to my dictionary', remember: 'Remember', forgot: 'Forgot' };
         const confirmations = { save: 'Saved to your dictionary.', train: 'Added to training.', remember: 'Remember recorded.', forgot: 'Forgot recorded.' };
-        for (const entry of items) {
-            const section = sectionFor(entry.headword, entry.partOfSpeech);
-            appendText(section, 'small', entry.dictionaryName, 'connect-entry-label');
+        // Share a heading only for exact senses from the same dictionary. Keep
+        // each entry's buttons bound to its own server-supplied capabilities.
+        const first = items[0];
+        const sameWord = items.length > 1 && items.every(entry =>
+            entry.matchRelation === 'exact' && entry.headword === first.headword &&
+            entry.partOfSpeech === first.partOfSpeech && entry.dictionaryName === first.dictionaryName);
+        for (const [index, entry] of items.entries()) {
+            const showHeading = !sameWord || index === 0;
+            const section = sectionFor(dictionary, showHeading ? entry.headword : '', entry.partOfSpeech);
+            if (showHeading) appendText(section, 'small', entry.dictionaryName, 'connect-entry-label');
+            if (sameWord) appendText(section, 'small', 'Meaning ' + (index + 1) + ' of ' + items.length, 'connect-sense');
             appendText(section, 'p', entry.headwordTranslation, 'connect-headword-translation');
-            appendText(section, 'p', entry.definition);
+            appendText(section, 'p', entry.definition, 'connect-definition');
             appendText(section, 'p', entry.definitionTranslation, 'connect-meaning-translation');
             if (!entry.entryId || !entry.ownerId || entry.matchRelation !== 'exact' || !Array.isArray(entry.actions)) continue;
             const actions = document.createElement('div');
             actions.className = 'connect-entry-actions';
+            actions.setAttribute('role', 'group');
+            const meaning = sameWord ? ', meaning ' + (index + 1) : '';
+            actions.setAttribute('aria-label', entry.headword + meaning);
             section.append(actions);
             const feedback = document.createElement('p');
             section.append(feedback);
@@ -203,18 +236,20 @@ function createConnectedPanel() {
     }
 
     function renderTranslation(data) {
-        appendText(result, 'strong', 'Literal', 'connect-entry-label');
-        appendText(result, 'p', data.literalTranslatedText || 'Literal translation unavailable.');
-        appendText(result, 'strong', 'In context', 'connect-entry-label');
-        appendText(result, 'p', data.translatedText);
-        appendText(result, 'p', data.translatorComment, 'connect-help');
+        const translation = answers.platformTextTranslation;
+        appendText(translation, 'strong', 'In context', 'connect-entry-label');
+        appendText(translation, 'p', data.translatedText, 'connect-translation');
+        appendText(translation, 'p', data.translatorComment, 'connect-help');
+        appendText(translation, 'strong', 'Literal', 'connect-entry-label');
+        appendText(translation, 'p', data.literalTranslatedText || 'Literal translation unavailable.');
     }
 
     function renderDraft(data) {
-        const section = sectionFor(data.headword, data.partOfSpeech);
-        appendText(section, 'small', 'Card preview', 'connect-entry-label');
-        appendText(section, 'p', data.definition);
-        appendText(section, 'p', data.example);
+        const preview = answers.platformCardDraft;
+        appendText(preview, 'strong', 'AI draft · Check before saving', 'connect-entry-label');
+        const section = sectionFor(preview, data.headword, data.partOfSpeech);
+        appendText(section, 'p', data.definition, 'connect-definition');
+        appendText(section, 'p', data.example, 'connect-example');
         appendText(section, 'p', data.notes, 'connect-help');
         const feedback = document.createElement('p');
         const ownerRevision = revision;
@@ -225,31 +260,34 @@ function createConnectedPanel() {
     }
 
     function renderExamples(items) {
-        if (!items.length) appendText(result, 'p', 'No examples or expressions found.');
+        const examples = answers.platformSearch;
+        appendText(examples, 'strong', 'Examples', 'connect-entry-label');
+        if (!items.length) appendText(examples, 'p', 'No examples or expressions found.');
         for (const item of items) {
-            const section = sectionFor(item.headword);
-            appendText(section, 'p', item.text);
+            appendText(examples, 'strong', item.headword);
+            appendText(examples, 'p', item.text, 'connect-example');
         }
     }
 
     async function requestResult(action, fields, requestRevision, attempt = 0) {
         if (requestRevision !== revision) return;
+        const answer = answers[action];
         try {
             const response = await command(action, fields);
             if (requestRevision !== revision) return;
             const data = response?.result;
             if (!response?.success) {
-                showError(response, result, '2000NL could not complete this request. Try again.');
+                showError(response, answer, '2000NL could not complete this request. Try again.');
             } else if (action === 'platformTextTranslation' && data.status === 'pending') {
                 const delay = data.retryAfterMs;
                 if (attempt < 3 && Number.isFinite(delay) && delay >= 0 && delay <= 15000) {
-                    result.textContent = '2000NL is preparing your translation…';
+                    answer.textContent = '2000NL is preparing your translation…';
                     retryTimer = setTimeout(() => requestResult(action, fields, requestRevision, attempt + 1), Math.max(300, delay));
                     return;
                 }
-                result.textContent = 'Translation is still being prepared. Try again later.';
+                answer.textContent = 'Translation is still being prepared. Try again later.';
             } else {
-                result.replaceChildren();
+                answer.replaceChildren();
                 if (action === 'platformLookup') renderEntries(data.items);
                 if (action === 'platformSearch') renderExamples(data.items);
                 if (action === 'platformCardDraft') renderDraft(data);
@@ -257,7 +295,7 @@ function createConnectedPanel() {
             }
         } catch {
             if (requestRevision !== revision) return;
-            result.textContent = 'Could not reach 2000NL. Try again.';
+            answer.textContent = 'Could not reach 2000NL. Try again.';
         }
         working = false;
         updateControls();
@@ -265,10 +303,11 @@ function createConnectedPanel() {
 
     function run(action, fields, progress) {
         if (!connected || working || authBusy || !selection) return;
-        resetResult();
+        const answer = answers[action];
+        answer.textContent = progress;
+        result.prepend(answer);
         working = true;
         updateControls();
-        result.textContent = progress;
         requestResult(action, fields, revision);
     }
 
