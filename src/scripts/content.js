@@ -45,6 +45,16 @@ if (window.translatorExtensionLoaded) {
         try {
             loadExtensionSettings();
             setupSelectionHandlers();
+            globalThis.PontixFrames?.observe(document, (doc, capture, languageCode) => {
+                if (capture.selectedText.length > PontixReadingContext.MAX_SELECTION ||
+                    capture.selectedText.split(/\s+/).length > maxWordCount) {
+                    sendToSidePanel('', '', 'Selection too long');
+                    return;
+                }
+                lastSelection = null;
+                globalThis.PontixFrames.mark(doc);
+                sendToSidePanel(capture.selectedText, capture.sentence, null, {...capture.locator, languageCode});
+            });
 
             // Test if chrome.runtime is available
             if (chrome && chrome.runtime) {
@@ -154,10 +164,17 @@ if (window.translatorExtensionLoaded) {
         if (chrome && chrome.runtime && chrome.runtime.onMessage) {
             chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 try {
+                    if (request.action === 'readerDocument' && globalThis.PontixFrames) {
+                        if (sender.id !== chrome.runtime.id || sender.tab ||
+                            (sender.url && sender.url !== chrome.runtime.getURL('background.js'))) return false;
+                        globalThis.PontixFrames.mark(null);
+                        sendResponse({ navigationId: currentNavigationId() });
+                        return false;
+                    }
                     if (request.action === 'checkSelectionDocument') {
                         const worker = sender.id === chrome.runtime.id && !sender.tab &&
                             (!sender.url || sender.url === chrome.runtime.getURL('background.js'));
-                        sendResponse({ current: worker && request.navigationId === currentNavigationId() });
+                        sendResponse({ current: worker && request.navigationId === currentNavigationId() && (globalThis.PontixFrames?.current() ?? true) });
                         return false;
                     }
                     if (request.action === "updateSettings") {
@@ -212,6 +229,7 @@ if (window.translatorExtensionLoaded) {
             while (focused?.shadowRoot?.activeElement) {
                 focused = focused.shadowRoot.activeElement;
             }
+            if (globalThis.PontixFrames && (focused?.isContentEditable || focused?.matches('input,textarea,select,iframe'))) return;
             let range = null;
             let selectedText = '';
             if (focused?.matches('input,textarea')) {
@@ -275,6 +293,7 @@ if (window.translatorExtensionLoaded) {
             // Send to side panel
             const startElement = startNode?.nodeType === Node.ELEMENT_NODE ? startNode : startNode?.parentElement;
             const sourceLanguage = startElement?.closest('[lang]')?.lang ?? document.documentElement.lang;
+            globalThis.PontixFrames?.mark(null);
             sendToSidePanel(selectedText, sentence, null, { ...locator, languageCode: sourceLanguage });
         } catch (error) {
             console.error("Error processing selection:", error);

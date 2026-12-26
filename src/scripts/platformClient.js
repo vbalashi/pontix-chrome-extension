@@ -237,6 +237,11 @@ export async function getCollectionPage(params, languageCode, cursor) {
     return requestPlatform(params, '/api/platform/v1/collections?' + query, 'GET', undefined, 'collections_failed');
 }
 
+export async function getPanelEntry(params, entryId) {
+    if (!validUuid(entryId)) return { success: false, error: 'invalid_entry_id' };
+    return requestPlatform(params, '/api/platform/v1/entries/' + entryId, 'GET', undefined, 'entry_unavailable');
+}
+
 async function requestPlatform(params, path, method, body, failureCode) {
     const state = coordinator(params.storage);
     const generation = state.generation;

@@ -1,0 +1,270 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+const [, , build, scenario] = process.argv;
+const { runReaderCommand, validReaderMessage } = await import(
+    pathToFileURL(path.join(build, 'readerService.js'))
+);
+const ownerId = randomUUID(),
+    entryId = randomUUID(),
+    listId = randomUUID();
+const original = {
+    version: 1,
+    languageCode: 'nl',
+    headword: 'huis',
+    ownerId,
+    sourceBinding: {
+        bindingVersion: 'pontix-selection-v1',
+        tabId: 1,
+        frameId: 0,
+        navigationId: 'doc',
+        selectedText: 'het huis',
+        selectionHash: 'fixture',
+        contextHash: 'fixture',
+        charStart: 0,
+        charEnd: 8,
+        source: { kind: 'text_document' },
+    },
+};
+const panel = { id: 'fixture', url: 'chrome-extension://fixture/html/sidebar.html' };
+const add = { ...original, action: 'add', entryId, learn: false };
+const create = { ...original, action: 'create', definition: 'woning', notes: '' };
+const draft = {
+    ownerId,
+    languageCode: 'nl',
+    headword: 'huis',
+    definition: 'woning',
+    candidateId: randomUUID(),
+    draftSetId: randomUUID(),
+    revision: 1,
+    notes: '',
+    example: '',
+    partOfSpeech: '',
+    model: 'fixture',
+    provider: 'fixture',
+    promptVersion: '',
+    contentFingerprint: '',
+};
+const generated = { ...original, action: 'generated', draft };
+const translate = {
+    version: 1,
+    action: 'translate',
+    languageCode: 'nl',
+    target: 'en',
+    provider: 'memory',
+    text: 'huis',
+};
+const isValid = (m, s = panel) => validReaderMessage(m, s, panel.id);
+const response = (payload, status = 200) => ({ ok: status === 200, status, json: async () => payload });
+const writes = [];
+let present = false,
+    member = false,
+    relation = 'exact',
+    shared = false,
+    lookupCount = 0,
+    mode = '';
+const session = { user: { id: ownerId }, access_token: randomUUID() };
+const stored = { pontix2000nlConnectSession: session };
+const storage = {
+    get: async (k) => ({ [k]: stored[k] }),
+    set: async (values) => Object.assign(stored, values),
+};
+const params = {
+    storage,
+    isCurrentBinding: async () => true,
+    fetchImpl: async (url, init) => {
+        const { origin, pathname } = new URL(url);
+        assert.equal(origin, 'https://2000.dilum.io');
+        assert.ok(init.headers.Authorization === 'Bearer ' + session.access_token);
+        const body = init.body && JSON.parse(init.body);
+        if (pathname.endsWith('/entries/' + entryId)) {
+            assert.equal(init.method, 'GET');
+            return response({
+                item: {
+                    entry: {
+                        id: entryId,
+                        languageCode: 'nl',
+                        headword: 'huis',
+                        raw: { secret: true },
+                        content: { summary: { definition: 'woning' } },
+                    },
+                },
+            });
+        }
+        if (pathname.endsWith('/lookup')) {
+            lookupCount++;
+            assert.ok(body.query === original.headword && !body.contextText && !body.includeTranslations);
+            if (mode === 'offline') return response({}, 503);
+            if (mode === 'invalid') return response({ items: [{}] });
+            if (mode === 'race' && lookupCount === 2) present = true;
+            return response({
+                items: present
+                    ? [
+                          {
+                              entry: {
+                                  id: entryId,
+                                  languageCode: 'nl',
+                                  headword: relation === 'similar' ? ' HUIS ' : 'huis',
+                              },
+                              availableActions: ['add-to-list', 'copy-to-user-dictionary'],
+                              match: { relation },
+                              listMemberships: member ? [{ id: listId, kind: 'user' }] : [],
+                          },
+                      ]
+                    : [],
+            });
+        }
+        if (pathname.endsWith('/collections'))
+            return response({
+                revision: 1,
+                nextCursor: null,
+                collections: [
+                    {
+                        id: listId,
+                        name: 'Из Pontix · NL',
+                        ownership: 'owned',
+                        isShared: shared,
+                        itemCount: member ? 1 : 0,
+                    },
+                ],
+            });
+        if (pathname.endsWith('/generated-entry')) {
+            assert.equal(body.candidateId, draft.candidateId);
+            writes.push('generated');
+            present = true;
+            return response({ ok: true, entryId });
+        }
+        assert.ok(pathname.endsWith('/actions'));
+        writes.push(body.action);
+        if (body.action === 'create-user-entry') {
+            assert.equal(present, false);
+            present = true;
+            return response({ ok: true, action: body.action, entryId });
+        }
+        assert.deepEqual(body, { action: 'add-to-list', entryId, listId });
+        assert.ok(present && !member && !shared);
+        member = true;
+        return response({ ok: true, action: body.action, entryId, listId });
+    },
+};
+const run = (m) => runReaderCommand(params, m);
+switch (scenario) {
+    case 'sender': {
+        for (const m of [add, create, generated, translate]) {
+            assert.ok(isValid(m));
+            for (const who of [
+                { ...panel, id: 'other' },
+                { ...panel, frameId: 1 },
+                { ...panel, url: 'https://example.test/' },
+            ])
+                assert.equal(isValid(m, who), false);
+            assert.equal(isValid({ ...m, url: 'https://example.test' }), false);
+            assert.equal(isValid({ ...m, action: [m.action] }), false);
+        }
+        assert.equal(isValid({ ...generated, draft: { ...draft, ownerId: 'another' } }), false);
+        assert.equal(isValid({ ...translate, provider: 'other' }), false);
+        break;
+    }
+    case 'provider': {
+        let count = 0;
+        const provider = {
+            storage: { get: async () => ({}) },
+            fetchImpl: async (url, init) => {
+                count++;
+                const u = new URL(url);
+                assert.equal(u.hostname, 'api.mymemory.translated.net');
+                assert.equal(u.searchParams.get('langpair'), 'nl|en');
+                assert.ok(!init.headers && !init.body && !url.includes('context'));
+                assert.equal(init.redirect, 'error');
+                assert.equal(init.credentials, 'omit');
+                return response({}, 429);
+            },
+        };
+        assert.equal(
+            (await runReaderCommand(provider, { ...translate, context: 'private-context' })).status,
+            429,
+        );
+        assert.equal(
+            (await runReaderCommand(provider, { ...translate, provider: 'openai' })).error,
+            'missing_key',
+        );
+        assert.equal(
+            (await runReaderCommand(provider, { ...translate, text: 'я'.repeat(251) })).error,
+            'too_long',
+        );
+        assert.equal(count, 1);
+        break;
+    }
+    case 'concurrency': {
+        const first = run(create);
+        assert.equal((await run(create)).error, 'busy');
+        assert.ok((await first).success);
+        assert.deepEqual(writes, ['create-user-entry', 'add-to-list']);
+        break;
+    }
+    case 'conflicts': {
+        present = true;
+        for (relation of ['exact', 'inflection', 'similar'])
+            for (const m of [generated, create]) assert.equal((await run(m)).error, 'existing_entry');
+        present = false;
+        mode = 'race';
+        lookupCount = 0;
+        assert.equal((await run(create)).error, 'existing_entry');
+        assert.equal(writes.length, 0);
+        break;
+    }
+    case 'unavailable': {
+        assert.equal(
+            (await runReaderCommand({ ...params, isCurrentBinding: async () => false }, add)).error,
+            'stale_selection',
+        );
+        assert.equal((await run({ ...create, ownerId: 'someone-else' })).error, '2000nl_session_changed');
+        assert.equal(lookupCount, 0);
+        mode = 'offline';
+        assert.equal((await run(create)).status, 503);
+        mode = 'invalid';
+        assert.equal((await run(create)).error, 'invalid_lookup_response');
+        mode = '';
+        shared = true;
+        present = true;
+        assert.equal((await run({ ...add, listId })).error, 'collection_unavailable');
+        assert.equal((await run({ ...add, entryId: randomUUID() })).error, 'entry_unavailable');
+        assert.equal(writes.length, 0);
+        break;
+    }
+    case 'existing': {
+        present = true;
+        const request = { version: 1, action: 'recent', entryId, ownerId, languageCode: 'nl' };
+        assert.equal((await run(request)).error, 'entry_unavailable');
+        const reply = await run(add);
+        assert.ok(reply.success && !reply.result.recentFailed);
+        const key = 'readerRecent:' + ownerId + ':nl';
+        const rows = stored[key];
+        assert.deepEqual(Object.keys(rows[0]).sort(), ['addedAt', 'entryId', 'listId']);
+        assert.equal((await run(add)).result.already, true);
+        assert.equal(stored[key], rows);
+        assert.deepEqual(Object.keys((await run(request)).result).sort(), [
+            'definition',
+            'example',
+            'headword',
+        ]);
+        assert.equal((await run({ ...request, ownerId: 'another' })).error, 'entry_unavailable');
+        assert.deepEqual(writes, ['add-to-list']);
+        break;
+    }
+    case 'generated':
+    case 'create': {
+        const m = scenario === 'generated' ? generated : create;
+        assert.ok((await run(m)).result.created);
+        assert.equal((await run(m)).error, 'existing_entry');
+        assert.ok((await run(add)).result.already);
+        assert.deepEqual(writes, [
+            scenario === 'generated' ? 'generated' : 'create-user-entry',
+            'add-to-list',
+        ]);
+        break;
+    }
+    default:
+        throw new Error('Unknown scenario');
+}

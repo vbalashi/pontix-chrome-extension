@@ -1,0 +1,213 @@
+// Use Chrome for Testing, a temporary profile, and local fixtures only.
+const assert = require('node:assert/strict');
+const fs = require('node:fs'),
+    path = require('node:path'),
+    os = require('node:os');
+const { chromium } = require('playwright-core');
+const {
+    target,
+    until,
+    fixtureServer,
+    word,
+    article,
+    sentence,
+    definition,
+    phrase,
+    draftDefinition,
+} = require('./connect-panel.cjs');
+const origin = 'https://2000.dilum.io';
+async function run() {
+    assert.ok(process.env.CHROME_BINARY, 'Set CHROME_BINARY to the Chrome for Testing executable');
+    const build = path.resolve(process.env.READER_BUILD || '.build/reader');
+    assert.ok(fs.existsSync(path.join(build, 'manifest.json')), 'Run npm run package:reader first');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pontix-connect-'));
+    const profile = path.join(dir, 'profile');
+    const fixture = fixtureServer(dir, true);
+    let ctx;
+    try {
+        await new Promise((resolve) => fixture.server.listen(0, '127.0.0.1', resolve));
+        const port = fixture.server.address().port;
+        ctx = await chromium.launchPersistentContext(profile, {
+            executablePath: process.env.CHROME_BINARY,
+            headless: true,
+            args: [
+                '--remote-debugging-port=0',
+                '--no-proxy-server',
+                '--ignore-certificate-errors',
+                '--host-resolver-rules=MAP api.mymemory.translated.net 127.0.0.1:' +
+                    port +
+                    ', MAP 2000.dilum.io 127.0.0.1:' +
+                    port +
+                    ', MAP translate.googleapis.com 127.0.0.1:' +
+                    port +
+                    ', MAP api-free.deepl.com 127.0.0.1:' +
+                    port +
+                    ', MAP * ~NOTFOUND, EXCLUDE localhost',
+                '--disable-extensions-except=' + build,
+                '--load-extension=' + build,
+            ],
+        });
+        const worker = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker'));
+        assert.ok(worker.url().includes('ofmhmmhipihfilncknbacapjhdfhjnhn'));
+        const web = ctx.pages()[0];
+        const helper = await ctx.newPage();
+        await ctx.route(article, (route) =>
+            route.fulfill({
+                contentType: 'text/html',
+                body: '<html lang="nl"><p>Hij kocht een nieuw boek. ' + sentence + '</p></html>',
+            }),
+        );
+        await web.goto(article);
+        await helper.goto(worker.url().replace('background.js', 'html/sidebar.html?launcher'));
+        const windowId = await worker.evaluate(async () => (await chrome.windows.getCurrent()).id);
+        await helper.evaluate((id) => {
+            const button = document.createElement('button');
+            button.id = 'launch';
+            button.textContent = 'Open native panel';
+            button.onclick = () => chrome.sidePanel.open({ windowId: id });
+            document.body.prepend(button);
+        }, windowId);
+        async function openPanel() {
+            await helper.locator('#launch').click();
+            await web.bringToFront();
+            return target(profile, (url) => url.endsWith('/html/sidebar.html'));
+        }
+        let panel = await openPanel();
+        async function clickSelector(selector) {
+            const button = `document.querySelector(${JSON.stringify(selector)})`;
+            await until(selector + ' enabled', () =>
+                panel.evaluate(`${button}?.matches(':enabled') && ${button}.checkVisibility()`),
+            );
+            await panel.evaluate(`${button}.click()`);
+        }
+        const click = (id) => clickSelector('#' + id);
+        const resultIncludes = (text) =>
+            panel.evaluate(
+                `document.getElementById('connect-result').textContent.includes(${JSON.stringify(text)})`,
+            );
+        async function select(text) {
+            await web.locator('p').evaluate((p, text) => {
+                const start = p.textContent.lastIndexOf(text);
+                const range = document.createRange();
+                range.setStart(p.firstChild, start);
+                range.setEnd(p.firstChild, start + text.length);
+                getSelection().removeAllRanges();
+                getSelection().addRange(range);
+                document.dispatchEvent(new Event('keyup'));
+            }, text);
+            await until('captured selection', () =>
+                panel.evaluate(
+                    `document.getElementById('selection').textContent === ${JSON.stringify(text)}`,
+                ),
+            );
+        }
+        console.log('Panel launched');
+        await click('connect-sign-in');
+        const consent = await target(profile, (url) => url.startsWith(origin + '/connect/authorize'));
+        await consent.evaluate("document.getElementById('approve').click()");
+        consent.close();
+        await until('connected session', () =>
+            panel.evaluate("document.getElementById('account').textContent.includes('✓')"),
+        );
+        await web.bringToFront();
+        console.log('Connected');
+        await select(word);
+        assert.equal(fixture.calls.lookup, 0);
+        await click('run');
+        await until('dictionary meaning', () => resultIncludes(definition));
+        await until('provider translations', () => fixture.calls.personal === 2);
+        console.log('Read-only lookup and two providers');
+        await clickSelector('[data-learn]');
+        await until('one learning change', () => fixture.actions.includes('start-learning'));
+        await until('existing membership', () =>
+            panel.evaluate(
+                "document.querySelector('[data-collect]')?.disabled && !!document.querySelector('[data-grade]')",
+            ),
+        );
+        console.log('Added to a private collection and started learning');
+        await clickSelector('[data-grade="remember"]');
+        await until('one grade', () => fixture.actions.includes('success'));
+        await until('reloaded meaning', () =>
+            panel.evaluate("!!document.querySelector('[data-collect]:disabled')"),
+        );
+        assert.deepEqual(fixture.actions, ['start-learning', 'success']);
+        assert.equal(fixture.collections.created, 1);
+        assert.equal(fixture.collections.added, 1);
+        await click('recent');
+        await until('saved definition', () =>
+            panel.evaluate(
+                "document.getElementById('recent-entries').textContent.includes(" +
+                    JSON.stringify(definition) +
+                    ')',
+            ),
+        );
+        assert.ok(
+            await worker.evaluate(async () => {
+                const store = await chrome.storage.local.get(null);
+                const receipts = Object.entries(store).find(([key]) => key.startsWith('readerRecent:'))?.[1];
+                return (
+                    receipts?.length === 1 &&
+                    Object.keys(receipts[0]).sort().join(',') === 'addedAt,entryId,listId'
+                );
+            }),
+        );
+        await panel.evaluate(
+            "const filter=document.querySelector('[aria-label=\"Период добавления\"]');filter.value='day';filter.dispatchEvent(new Event('change')); const date=document.querySelector('input[type=date]');date.value='2000-01-01';date.dispatchEvent(new Event('change'))",
+        );
+        await until('earlier date excludes new entry', () =>
+            panel.evaluate("!document.querySelector('.recent-entry')"),
+        );
+        await click('home');
+        await select(phrase);
+        await click('connect-lookup');
+        await click('generate-entry');
+        await click('save-generated');
+        await until(
+            'saved AI meaning',
+            () => fixture.collections.added === 2 && resultIncludes(draftDefinition),
+        );
+        assert.equal(fixture.calls.saveDraft, 1);
+        assert.equal(fixture.collections.added, 2);
+        await clickSelector('#selection .word:last-of-type');
+        await until('word rediscovered from phrase', () => resultIncludes(definition));
+        assert.equal(fixture.collections.added, 2);
+        console.log('Recent additions, date, draft confirmation, word within a phrase');
+        await click('auto-site');
+        await click('allow-site');
+        await until('auto translates with consent', () => fixture.calls.personal === 4);
+        await click('auto-site');
+        await web.evaluate(() => {
+            const frame = document.createElement('iframe');
+            frame.srcdoc = '<html lang="nl"><p>In de tuin staat een <em>boom</em>.</p></html>';
+            frame.id = 'reader';
+            document.body.append(frame);
+        });
+        const child = web.frameLocator('#reader').locator('em');
+        await child.dblclick();
+        await until('reader context', () =>
+            panel.evaluate(
+                "document.getElementById('selection').textContent==='boom' && document.getElementById('sentence').textContent.includes('In de tuin')",
+            ),
+        );
+        await click('settings');
+        await panel.evaluate(
+            "document.getElementById('theme').value='dark';document.getElementById('theme').dispatchEvent(new Event('change'))",
+        );
+        await until('night theme', () => panel.evaluate("document.documentElement.dataset.theme==='dark'"));
+        await click('connect-session');
+        await until('revoke', () => fixture.calls.revoke === 1);
+        panel.close();
+        console.log(
+            'PASS native Reader, PKCE, selected word, dictionary, collection, learning, review, same-origin frame, theme, logout',
+        );
+    } finally {
+        if (ctx) await ctx.close();
+        await new Promise((resolve) => fixture.server.close(resolve));
+        fs.rmSync(dir, { recursive: true, force: true });
+        fixture.check();
+    }
+}
+run().catch((e) => {
+    console.error(e.message.slice(0, 200));
+    process.exitCode = 1;
+});

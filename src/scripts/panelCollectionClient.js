@@ -54,7 +54,7 @@ async function addToCollection(params, { ownerId, languageCode, entryId, listId,
     const request = { ...params, expectedUserId: ownerId, requiredBinding: sourceBinding };
     // Refresh the exact match without requesting translation or resending the sentence.
     const lookup = await lookupPanelDictionary({
-        ...request, query: sourceBinding.selectedText, languageCode, includeTranslations: false,
+        ...request, query: params.confirmedHeadword || sourceBinding.selectedText, languageCode, includeTranslations: false,
     });
     if (!lookup.success) return lookup;
     const item = lookup.result.items.find(entry => entry.entryId === entryId);
@@ -65,6 +65,8 @@ async function addToCollection(params, { ownerId, languageCode, entryId, listId,
     const catalog = await collections(request, { ownerId, languageCode });
     if (!catalog.success) return catalog;
     if (!catalog.result.collections.some(list => list.id === listId)) return failure('collection_unavailable');
+
+    if (item.collectionIds?.includes(listId)) return { success: true, result: { entryId, listId, already: true } };
 
     // Membership is independent of study state. Never attach a page source,
     // a review grade or a start-learning action to this write.

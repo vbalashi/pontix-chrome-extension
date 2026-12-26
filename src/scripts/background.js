@@ -439,3 +439,5 @@ function safeWarn(message, data = null) {
 function safeError(message, error) {
     console.error(message, error?.message || String(error));
 }
+
+export { isCurrentBinding, queueSelection };

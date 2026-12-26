@@ -125,3 +125,29 @@ not allowed for production builds. The Supabase template uses bundled
 Pontix should call 2000NL directly from its service worker using its own
 Connected Client. It must not proxy through AudioFilms and must not reuse the
 AudioFilms client id, token storage, or source-specific provenance builder.
+
+## Chrome Reader preview
+
+`npm run package:reader` uses `build-reader.cjs` to build a standalone, allowlisted
+MV3 tree under `.build/reader/`. It retains the registered Chrome identity and
+panel path. Use a separate profile alongside an existing install. See the
+[installation and usage notes](docs/reader-test.md).
+
+- `src/reader/readerWorker.js` loads the shared background worker. Its one-shot
+  panel port validates the extension URL, command, language, account and payload
+  in `readerService.js`. Only the worker calls network providers. A catalog
+  entry read is scoped to an existing local addition receipt. A write requires
+  a current source and a fresh lookup. Account/language locks serialize additions.
+  Existing meanings use list membership by ID, never a dictionary copy.
+- `readerFrames.js` observes accessible, same-origin frame documents from
+  the top content script. The worker's explicit Chrome selection menu treats
+  a standalone excerpt as a text document and does not infer a frame URL.
+- `reader.js`, `readerSettings.js`, `readerDictionary.js` and `readerRecent.js`
+  own the side panel. Site permission for automatic requests is opt-in. The
+  preview uses trusted local storage for preferences, personal keys, private
+  notes and up to 100 addition receipts per account and language. Receipts
+  store only entry ID, list ID and time. Never persist raw selections.
+- Run `npm test -- --runInBand`, then `npm run package:reader` and
+  `node tests/smoke/reader.cjs` with Chrome for Testing in `CHROME_BINARY`,
+  Node 22+, OpenSSL and playwright-core on NODE_PATH. Smoke fixtures run in
+  an isolated profile with external routing blocked.

@@ -1,0 +1,76 @@
+import { boundedSelectionSnapshot } from './security.js';
+import { createSelectionSourceBinding } from './sourceBinding.js';
+import { isCurrentBinding, queueSelection } from './baseWorker.js';
+import { runReaderCommand, validReaderMessage } from './readerService.js';
+
+// One response per private panel port. Content scripts cannot turn a selection into an action.
+chrome.runtime.onConnect.addListener((port) => {
+    if (port.name !== 'pontix-reader-v1') return;
+    let handled = false;
+    port.onMessage.addListener(async (m) => {
+        if (handled) return;
+        handled = true;
+        let reply = { success: false, error: 'invalid_command' };
+        try {
+            if (validReaderMessage(m, port.sender, chrome.runtime.id)) {
+                reply = await runReaderCommand(
+                    {
+                        storage: chrome.storage.local,
+                        isCurrentBinding,
+                        fetchImpl: (url, init) =>
+                            fetch(url, { signal: AbortSignal.timeout(24000), ...init, redirect: 'error' }),
+                    },
+                    m,
+                );
+            }
+        } catch {
+            reply = { success: false, error: 'network' };
+        }
+        try {
+            port.postMessage(reply);
+        } catch {
+            /* panel closed */
+        }
+    });
+});
+
+// A browser-supplied selection may come from an inaccessible frame. Bind it
+// as an explicit text excerpt, never as if the top page contained that text.
+chrome.runtime.onInstalled.addListener(() => {
+    chrome.contextMenus.removeAll(() => {
+        chrome.contextMenus.create({
+            id: 'pontix-read',
+            title: 'Разобрать в Pontix',
+            contexts: ['selection'],
+            documentUrlPatterns: ['https://*/*', 'http://*/*'],
+        });
+    });
+});
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+    if (info.menuItemId !== 'pontix-read' || info.editable || !info.selectionText || !tab?.active) return;
+    chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
+    queueSelection(async () => {
+        const raw = info.selectionText.trim();
+        const tooLong = raw.length > 2000 || raw.split(/\s+/).length > 25;
+        const snapshot = boundedSelectionSnapshot(
+            { selectedText: tooLong ? '' : raw, error: tooLong ? 'Selection too long' : '' },
+            { tab: { id: tab.id }, frameId: 0 },
+        );
+        snapshot.explicitExcerpt = true;
+        const owner = await chrome.tabs
+            .sendMessage(tab.id, { action: 'readerDocument' }, { frameId: 0 })
+            .catch(() => null);
+        if (owner?.navigationId && !tooLong) {
+            const binding = createSelectionSourceBinding({
+                forceTextDocument: true,
+                selectedText: snapshot.selectedText,
+                containerText: snapshot.selectedText,
+                navigationId: owner.navigationId,
+                tabId: tab.id,
+                frameId: 0,
+            });
+            if (binding.ok) snapshot.sourceBinding = binding.binding;
+        }
+        await chrome.storage.session.set({ sidePanel_textSelected: snapshot });
+    }).catch(() => {});
+});

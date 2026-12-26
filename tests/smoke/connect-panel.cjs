@@ -33,7 +33,7 @@ async function until(label, check) {
     throw new Error('Timed out waiting for ' + label);
 }
 
-function fixtureServer(dir) {
+function fixtureServer(dir, reader=false) {
     const key = path.join(dir, 'key.pem');
     const cert = path.join(dir, 'cert.pem');
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
@@ -45,7 +45,7 @@ function fixtureServer(dir) {
     const eventIds = new Set();
     const draftId = 'gds_fixture';
     const listId = randomUUID();
-    const listName = 'From Pontix · NL';
+    const listName = reader ? 'Из Pontix · NL' : 'From Pontix · NL';
     const collections = { reads: 0, created: 0, added: 0 };
     const candidateId = 'gdc_fixture';
     let learning = false;
@@ -58,6 +58,12 @@ function fixtureServer(dir) {
                 res.setHeader('content-type', 'application/json');
                 res.end(JSON.stringify(payload));
             };
+            if(reader && req.headers.host==='api.mymemory.translated.net'){
+                assert.ok(!req.headers.authorization);
+                calls.personal++;
+                json({responseStatus:200,responseData:{translatedText:'provider result'}});
+                return;
+            }
             if (req.headers.host === 'api-free.deepl.com') {
                 if (url.pathname === '/v2/languages') {
                     json([{ language: 'FR', name: 'French' }, { language: 'RU', name: 'Russian' }]);
@@ -108,6 +114,12 @@ function fixtureServer(dir) {
                 res.writeHead(204).end();
                 return;
             }
+            if (reader && url.pathname === '/api/platform/v1/entries/' + entryId) {
+                assert.equal(req.method, 'GET');
+                assert.ok(req.headers.authorization === 'Bearer ' + tokens.access_token);
+                json({ item: { entry: { id: entryId, languageCode: 'nl', headword: word, content: { summary: { definition } } } } });
+                return;
+            }
             if (url.pathname === '/api/platform/v1/collections') {
                 assert.equal(req.method, 'GET');
                 assert.ok(req.headers.authorization === 'Bearer ' + tokens.access_token);
@@ -143,13 +155,23 @@ function fixtureServer(dir) {
             assert.ok(req.headers.authorization === 'Bearer ' + tokens.access_token, 'same fixture access token');
             if (url.pathname === '/api/platform/v1/lookup') {
                 calls.lookup++;
+                if (reader && body.query === phrase) {
+                    const items = calls.saveDraft ? [{
+                        entry: { id: copiedId, languageCode: 'nl', headword: phrase, content: { summary: { definition: draftDefinition } } },
+                        match: { relation: 'exact' }, availableActions: ['add-to-list'],
+                        listMemberships: collections.added === 2 ? [{ id: listId, kind: 'user' }] : [],
+                    }] : [];
+                    json({ query: phrase, items });
+                    return;
+                }
                 if (body.query === phrase && calls.saveDraft === 1) {
                     assert.equal(body.contextText, sentence);
                     json({ query: phrase, items: [] });
                     return;
                 }
                 assert.equal(body.query, word);
-                assert.equal(body.contextText, body.includeTranslations ? sentence : '');
+                if(reader) assert.ok(!body.contextText || body.contextText===sentence || body.contextText===word);
+                else assert.equal(body.contextText, body.includeTranslations ? sentence : '');
                 assert.equal(body.languageCode, 'nl');
                 const content = { headword: word, summary: { definition }, meanings: [{ definition }], sections: [{ kind: 'meaning', text: definition }] };
                 const capability = learning
@@ -172,6 +194,12 @@ function fixtureServer(dir) {
                     return;
                 }
                 if (body.action === 'add-to-list') {
+                    if (reader && body.entryId === copiedId) {
+                        assert.equal(calls.saveDraft, 1);
+                        assert.equal(++collections.added, 2);
+                        json({ ok: true, action: body.action, entryId: copiedId, listId });
+                        return;
+                    }
                     assert.deepEqual(body, { action: 'add-to-list', entryId, listId });
                     assert.equal(collections.created, 1);
                     assert.equal(++collections.added, 1);
@@ -431,4 +459,5 @@ async function run() {
     }
 }
 
-run().catch(error => { console.error(error.message); process.exitCode = 1; });
+module.exports={target,until,fixtureServer,word,article,sentence,definition,phrase,draftDefinition};
+if(require.main===module)run().catch(error => { console.error(error.message); process.exitCode = 1; });

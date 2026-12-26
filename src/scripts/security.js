@@ -202,3 +202,5 @@ function boundText(value, maxLength) {
     const text = String(value || '').replace(/\s+/g, ' ').trim();
     return text.length > maxLength ? text.slice(0, maxLength) : text;
 }
+
+export { validActionBinding, validPanelDraft };

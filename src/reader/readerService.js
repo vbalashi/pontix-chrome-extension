@@ -1,0 +1,271 @@
+import { validActionBinding, validUuid, validPanelDraft } from './security.js';
+import {
+    getPanelEntry,
+    lookupPanelDictionary,
+    performPlatformLookup,
+    postPlatformQuery,
+} from './platformClient.js';
+import { collectionCommands } from './panelCollectionClient.js';
+import { panelCardCommands } from './panelCardClient.js';
+import { providers, translatePersonal } from './readerProviders.js';
+
+const lists = new Map(collectionCommands);
+const fail = (error) => ({ success: false, error });
+const bounded = (s, max) => typeof s === 'string' && s.trim() && s.length <= max;
+const lang = (s) => typeof s === 'string' && /^[a-z]{2,3}$/.test(s);
+const allowed = {
+    recent: ['ownerId', 'entryId'],
+    translate: ['provider', 'text', 'target', 'context', 'question'],
+    add: ['ownerId', 'entryId', 'headword', 'sourceBinding', 'listId', 'learn'],
+    generated: ['ownerId', 'headword', 'sourceBinding', 'draft', 'listId'],
+    create: ['ownerId', 'headword', 'sourceBinding', 'definition', 'notes', 'listId'],
+    grade: ['ownerId', 'entryId', 'headword', 'sourceBinding', 'operation'],
+};
+export function validReaderMessage(m, sender, id) {
+    if (
+        !id ||
+        sender?.id !== id ||
+        sender.url !== 'chrome-extension://' + id + '/html/sidebar.html' ||
+        sender.frameId > 0 ||
+        !m ||
+        m.version !== 1 ||
+        typeof m.action !== 'string' ||
+        !Object.hasOwn(allowed, m.action) ||
+        !lang(m.languageCode)
+    )
+        return false;
+    const fields = ['version', 'action', 'languageCode', ...allowed[m.action]];
+    if (Object.keys(m).some((k) => !fields.includes(k))) return false;
+    if (m.action === 'translate')
+        return Boolean(
+            providers.includes(m.provider) &&
+                bounded(m.text, 2000) &&
+                lang(m.target) &&
+                (m.context === undefined || bounded(m.context, 4000)) &&
+                (m.question === undefined || (m.provider === 'openai' && bounded(m.question, 500))),
+        );
+    if (m.action === 'recent') return Boolean(bounded(m.ownerId, 128) && validUuid(m.entryId));
+    if (
+        !bounded(m.ownerId, 128) ||
+        !validActionBinding(m.sourceBinding) ||
+        !bounded(m.headword, 300) ||
+        (m.listId !== undefined && !validUuid(m.listId))
+    )
+        return false;
+    if (m.action === 'generated')
+        return (
+            validPanelDraft(m.draft) &&
+            m.draft.ownerId === m.ownerId &&
+            m.draft.headword === m.headword &&
+            m.draft.languageCode === m.languageCode
+        );
+    if (m.action === 'create')
+        return Boolean(bounded(m.definition, 2000) && typeof m.notes === 'string' && m.notes.length <= 1500);
+    if (!validUuid(m.entryId)) return false;
+    return m.action === 'grade'
+        ? ['remember', 'forgot', 'train'].includes(m.operation)
+        : typeof m.learn === 'boolean';
+}
+
+export function defaultList(rows, language) {
+    const suffix = language.toUpperCase();
+    const name = 'Из Pontix · ' + suffix;
+    const match = (target) => rows.filter((r) => r.name.trim().toLowerCase() === target.toLowerCase());
+    const primary = match(name);
+    const found = primary.length ? primary : match('From Pontix · ' + suffix);
+    return { name, list: found[0], ambiguous: found.length > 1 };
+}
+
+async function destination(params, m) {
+    const catalog = await lists.get('platformCollections')(params, m);
+    if (!catalog.success) return catalog;
+    const { collections, truncated } = catalog.result;
+    if (m.listId)
+        return collections.some((l) => l.id === m.listId)
+            ? { success: true, result: { listId: m.listId } }
+            : fail('collection_unavailable');
+    const { list, name, ambiguous } = defaultList(collections, m.languageCode);
+    if (ambiguous || truncated) return fail('choose_list');
+    if (list) return { success: true, result: { listId: list.id } };
+    const create = await lists.get('platformCreateCollection')(params, { ...m, name });
+    if (create.error !== 'duplicate_user_list') return create;
+    const again = await lists.get('platformCollections')(params, m);
+    if (!again.success) return again;
+    const retry = defaultList(again.result.collections, m.languageCode);
+    return retry.list && !retry.ambiguous && !again.result.truncated
+        ? { success: true, result: { listId: retry.list.id } }
+        : fail('choose_list');
+}
+
+async function checkEntry(params, m) {
+    const search = { ...params, query: m.headword, languageCode: m.languageCode, includeTranslations: false };
+    if (m.action !== 'create' && m.action !== 'generated') return lookupPanelDictionary(search);
+    // The display projection skips malformed items. For creation, require a complete answer.
+    const response = await performPlatformLookup(search);
+    if (!response.success) return response;
+    const items = response.result.items;
+    if (
+        !Array.isArray(items) ||
+        items.some((i) => !bounded(i?.entry?.headword, 2000) || !bounded(i?.match?.relation, 64))
+    )
+        return fail('invalid_lookup_response');
+    return {
+        success: true,
+        result: {
+            items: items.map((i) => ({ headword: i.entry.headword, matchRelation: i.match.relation })),
+        },
+    };
+}
+const findExact = (items, m) =>
+    items.find(
+        (i) =>
+            i.matchRelation === 'exact' &&
+            i.entryId === m.entryId &&
+            i.languageCode === m.languageCode &&
+            i.ownerId === m.ownerId,
+    );
+
+function conflicts(items, word) {
+    const normalize = (s) => s.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+    return items.some(
+        (i) => ['exact', 'inflection'].includes(i.matchRelation) || normalize(i.headword) === normalize(word),
+    );
+}
+
+const recentKey = (m) => 'readerRecent:' + m.ownerId + ':' + m.languageCode;
+async function rememberAddition({ storage }, m, entryId, listId) {
+    const key = recentKey(m);
+    const previous = (await storage.get(key))[key] || [];
+    const others = previous.filter((r) => r.entryId !== entryId || r.listId !== listId);
+    await storage.set({ [key]: [{ entryId, listId, addedAt: Date.now() }, ...others].slice(0, 100) });
+}
+async function recentEntry(params, m) {
+    const key = recentKey(m);
+    const rows = (await params.storage.get(key))[key] || [];
+    if (!rows.some((r) => r.entryId === m.entryId)) return fail('entry_unavailable');
+    const reply = await getPanelEntry({ ...params, expectedUserId: m.ownerId }, m.entryId);
+    if (!reply.success) return reply;
+    const entry = reply.result.item?.entry;
+    if (entry?.id !== m.entryId || entry.languageCode !== m.languageCode || !bounded(entry.headword, 1000))
+        return fail('entry_unavailable');
+    const text = (value) => (typeof value === 'string' ? value.slice(0, 4000) : '');
+    const content = entry.content;
+    return {
+        success: true,
+        result: {
+            headword: entry.headword,
+            definition:
+                text(content?.summary?.definitionTranslation) ||
+                text(content?.summary?.definition) ||
+                text(content?.headwordTranslation),
+            example: text(content?.summary?.example),
+        },
+    };
+}
+async function apply(params, m) {
+    const { ownerId, languageCode, headword, sourceBinding } = m;
+    const request = {
+        ...params,
+        expectedUserId: ownerId,
+        requiredBinding: sourceBinding,
+        confirmedHeadword: headword,
+    };
+    if (!(await params.isCurrentBinding(sourceBinding))) return fail('stale_selection');
+    const before = await checkEntry(request, m);
+    if (!before.success) return before;
+    let item = findExact(before.result.items, m);
+    if (m.action === 'grade') {
+        if (!item?.actions.includes(m.operation)) return fail('refresh_entry');
+        return panelCardCommands.get('platformCardAction')(request, {
+            ...m,
+            clientEventId: crypto.randomUUID(),
+        });
+    }
+    const creating = m.action === 'create' || m.action === 'generated';
+    if (creating) {
+        // A newly found form or an existing definition always sends the reader back to the matches.
+        if (conflicts(before.result.items, headword)) return fail('existing_entry');
+    } else if (!item?.canCollect) return fail('entry_unavailable');
+    const dest = await destination(request, m);
+    if (!dest.success) return dest;
+    const listId = dest.result.listId;
+    let created = false;
+    if (creating) {
+        // Do not infer absence on failure. Re-read after the potentially slow list creation.
+        const last = await checkEntry(request, m);
+        if (!last.success) return last;
+        if (conflicts(last.result.items, headword)) return fail('existing_entry');
+        const reply =
+            m.action === 'generated'
+                ? await panelCardCommands.get('platformSaveDraft')(request, m)
+                : await postPlatformQuery(
+                      request,
+                      '/api/platform/v1/actions',
+                      {
+                          action: 'create-user-entry',
+                          entry: {
+                              headword,
+                              languageCode,
+                              definition: m.definition,
+                              ...(m.notes && { notes: m.notes }),
+                          },
+                      },
+                      'create_entry_failed',
+                  );
+        if (!reply.success) return reply;
+        if ((m.action === 'create' && reply.result.ok !== true) || !validUuid(reply.result.entryId))
+            return fail('refresh_entry');
+        created = true;
+        item = { entryId: reply.result.entryId };
+    }
+    const entryId = item.entryId;
+    const added = item.collectionIds?.includes(listId)
+        ? { success: true, result: { already: true } }
+        : await lists
+              .get('platformAddToCollection')(request, {
+                  ownerId,
+                  languageCode,
+                  entryId,
+                  listId,
+                  sourceBinding,
+              })
+              .catch(() => fail('refresh_entry'));
+    if (!added.success) return created ? fail('created_not_collected') : added;
+    // Never retry a successful server write because local recent-activity storage was full.
+    let recentFailed = false;
+    if (!added.result.already)
+        await rememberAddition(params, m, entryId, listId).catch(() => {
+            recentFailed = true;
+        });
+    if (m.learn && item.actions.includes('train')) {
+        const training = await panelCardCommands
+            .get('platformCardAction')(request, {
+                entryId,
+                ownerId,
+                sourceBinding,
+                operation: 'train',
+                clientEventId: crypto.randomUUID(),
+            })
+            .catch(() => fail('refresh_entry'));
+        if (!training.success) return fail('collected_not_started');
+    }
+    return {
+        success: true,
+        result: { entryId, listId, created, recentFailed, already: !!added.result.already },
+    };
+}
+
+// All windows share this worker. Serialize the read/check/create sequence per account and language.
+const jobs = new Map();
+export async function runReaderCommand(params, m) {
+    if (m.action === 'translate') return translatePersonal(params, m);
+    if (m.action === 'recent') return recentEntry(params, m);
+    const key = m.ownerId + '|' + m.languageCode;
+    if (jobs.has(key)) return fail('busy');
+    jobs.set(key, true);
+    try {
+        return await apply(params, m);
+    } finally {
+        jobs.delete(key);
+    }
+}
