@@ -104,3 +104,26 @@ test('the Chrome manifest uses the public key of the registered Pontix store ite
         .replace(/[0-9a-f]/g, digit => 'abcdefghijklmnop'[parseInt(digit, 16)]);
     expect(id).toBe('ofmhmmhipihfilncknbacapjhdfhjnhn');
 });
+
+test('private collection commands only accept their own bounded, owner-scoped fields', () => {
+    const base = { version: 1, ownerId: 'account', languageCode: 'nl' };
+    const sourceBinding = { bindingVersion: 'pontix-selection-v1', frameId: 0, tabId: 7, navigationId: 'nav',
+        selectedText: 'huis', selectionHash: 'selection', contextHash: 'context', charStart: 0, charEnd: 4,
+        source: { kind: 'web_page' } };
+    const read = { ...base, action: 'platformCollections' };
+    const create = { ...base, action: 'platformCreateCollection', sourceBinding, name: 'Reading' };
+    const add = { ...base, action: 'platformAddToCollection', sourceBinding,
+        entryId: 'c33a2f47-d3ff-4526-a407-fae974122a93', listId: 'd29ab9f6-7530-4684-be22-67b1fca0471a' };
+    for (const message of [read, create, add]) {
+        expect(validateInternalMessage(message, panel, 'ext').ok).toBe(true);
+        for (const extra of [{ version: 2 }, { ownerId: ' ' }, { languageCode: 'nl&query=foo' },
+            { languageCode: 'auto' }, { cursor: {} }, { audience: 'public' }, { sourceContext: {} }]) {
+            expect(validateInternalMessage({ ...message, ...extra }, panel, 'ext').ok).toBe(false);
+        }
+    }
+    for (const invalid of [{ ...read, sourceBinding }, { ...create, name: '  ' }, { ...create, name: 'a'.repeat(101) },
+        { ...create, name: 'a\nb' }, { ...add, listId: 'other' }, { ...add, entryId: '' },
+        { ...create, sourceBinding: {} }, { ...add, sourceBinding: { ...sourceBinding, frameId: 2 } }]) {
+        expect(validateInternalMessage(invalid, panel, 'ext').ok).toBe(false);
+    }
+});

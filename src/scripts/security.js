@@ -71,6 +71,9 @@ const panelCommandFields = new Map([
     ['platformTextTranslation', ['text', 'contextText', 'sourceLanguageCode', 'targetLanguageCode']],
     ['platformCardDraft', ['text', 'languageCode', 'contextText']],
     ['platformSaveDraft', ['draft']],
+    ['platformCollections', ['ownerId', 'languageCode']],
+    ['platformCreateCollection', ['ownerId', 'languageCode', 'name', 'sourceBinding']],
+    ['platformAddToCollection', ['ownerId', 'languageCode', 'listId', 'entryId', 'sourceBinding']],
     ['platformCardAction', ['entryId', 'ownerId', 'operation', 'clientEventId', 'sourceBinding']],
     ['platformAction', ['sourceBinding', 'clientEventId', 'platformAction', 'learningAction', 'result', 'entryId', 'cardTypeId']],
 ]);
@@ -78,7 +81,7 @@ const panelCommandFields = new Map([
 const languagePattern = /^[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,3}$/i;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function validUuid(value) {
+export function validUuid(value) {
     return typeof value === 'string' && uuidPattern.test(value);
 }
 
@@ -116,6 +119,20 @@ function validatePanelCommand(message, sender, runtimeId, action) {
     }
     if (message.requestId !== undefined && (typeof message.requestId !== 'string' || message.requestId.length > 120)) {
         return { ok: false, error: 'invalid_request_id' };
+    }
+    if (['platformCollections', 'platformCreateCollection', 'platformAddToCollection'].includes(action)) {
+        if (!boundedString(message.ownerId, 128) || !boundedString(message.languageCode, 16) ||
+            !/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(message.languageCode) ||
+            (action !== 'platformCollections' && !validActionBinding(message.sourceBinding))) {
+            return { ok: false, error: 'invalid_collection_command' };
+        }
+        if (action === 'platformCreateCollection' &&
+            (!boundedString(message.name, 100) || /[\u0000-\u001f\u007f]/.test(message.name))) {
+            return { ok: false, error: 'invalid_collection_name' };
+        }
+        if (action === 'platformAddToCollection' && (!validUuid(message.entryId) || !validUuid(message.listId))) {
+            return { ok: false, error: 'invalid_collection_reference' };
+        }
     }
     if (action === 'platformCardAction' && (
         !boundedString(message.ownerId, 128) || !validUuid(message.entryId) || !validUuid(message.clientEventId) ||

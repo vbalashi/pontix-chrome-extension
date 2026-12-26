@@ -1,4 +1,5 @@
 import { postPlatformQuery } from './platformClient.js';
+import { collectionCommands } from './panelCollectionClient.js';
 import { buildSourceContextV2 } from './sourceBinding.js';
 
 const responseError = (error) => ({ success: false, error });
@@ -87,6 +88,7 @@ async function applyCardAction(params, { operation, entryId, ownerId, clientEven
 }
 
 export const panelCardCommands = new Map([
+    ...collectionCommands,
     ['platformSearch', searchExamples], ['platformCardDraft', generateCardDraft],
     ['platformSaveDraft', saveCardDraft], ['platformCardAction', applyCardAction],
 ]);

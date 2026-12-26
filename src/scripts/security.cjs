@@ -66,6 +66,9 @@ const panelCommandFields = new Map([
     ['platformTextTranslation', ['text', 'contextText', 'sourceLanguageCode', 'targetLanguageCode']],
     ['platformCardDraft', ['text', 'languageCode', 'contextText']],
     ['platformSaveDraft', ['draft']],
+    ['platformCollections', ['ownerId', 'languageCode']],
+    ['platformCreateCollection', ['ownerId', 'languageCode', 'name', 'sourceBinding']],
+    ['platformAddToCollection', ['ownerId', 'languageCode', 'listId', 'entryId', 'sourceBinding']],
     ['platformCardAction', ['entryId', 'ownerId', 'operation', 'clientEventId', 'sourceBinding']],
     ['platformAction', ['sourceBinding', 'clientEventId', 'platformAction', 'learningAction', 'result', 'entryId', 'cardTypeId']],
 ]);
@@ -111,6 +114,20 @@ function validatePanelCommand(message, sender, runtimeId, action) {
     }
     if (message.requestId !== undefined && (typeof message.requestId !== 'string' || message.requestId.length > 120)) {
         return { ok: false, error: 'invalid_request_id' };
+    }
+    if (['platformCollections', 'platformCreateCollection', 'platformAddToCollection'].includes(action)) {
+        if (!boundedString(message.ownerId, 128) || !boundedString(message.languageCode, 16) ||
+            !/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(message.languageCode) ||
+            (action !== 'platformCollections' && !validActionBinding(message.sourceBinding))) {
+            return { ok: false, error: 'invalid_collection_command' };
+        }
+        if (action === 'platformCreateCollection' &&
+            (!boundedString(message.name, 100) || /[\u0000-\u001f\u007f]/.test(message.name))) {
+            return { ok: false, error: 'invalid_collection_name' };
+        }
+        if (action === 'platformAddToCollection' && (!validUuid(message.entryId) || !validUuid(message.listId))) {
+            return { ok: false, error: 'invalid_collection_reference' };
+        }
     }
     if (action === 'platformCardAction' && (
         !boundedString(message.ownerId, 128) || !validUuid(message.entryId) || !validUuid(message.clientEventId) ||
@@ -192,4 +209,5 @@ module.exports = {
     sanitizeSettingsForSync,
     shouldAttach2000NlBearer,
     validateInternalMessage,
+    validUuid,
 };

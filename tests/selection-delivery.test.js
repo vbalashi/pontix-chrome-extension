@@ -9,13 +9,14 @@ const scripts = path.join(__dirname, '../src/scripts');
 
 test.each([
     ['concurrent consumers claim a snapshot once', 'selection-worker.mjs'],
+    ['collection commands require a current exact entry and an owned private collection', 'collection-worker.mjs'],
     ['Connect commands share a session for lookup and translation', 'connect-panel-worker.mjs'],
 ])('production worker: %s', (_, fixture) => {
     // Chrome loads the worker as ESM, while this package runs Jest as CommonJS.
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pontix-worker-'));
     try {
         fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-        for (const name of ['background', 'panelCardClient', 'platformClient', 'security', 'sourceBinding']) {
+        for (const name of ['background', 'panelCardClient', 'panelCollectionClient', 'platformClient', 'security', 'sourceBinding']) {
             fs.copyFileSync(path.join(scripts, name + '.js'), path.join(dir, name + '.js'));
         }
         execFileSync(process.execPath, [path.join(__dirname, 'fixtures', fixture), dir]);

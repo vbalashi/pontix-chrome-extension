@@ -1,4 +1,4 @@
-const { shouldAttach2000NlBearer } = require('./security.cjs');
+const { shouldAttach2000NlBearer, validUuid } = require('./security.cjs');
 const { freezeActionEnvelope } = require('./sourceBinding.cjs');
 const crypto = require('node:crypto');
 
@@ -228,6 +228,16 @@ async function get2000NlSessionState(params = {}) {
 }
 
 async function postPlatformQuery(params, path, body, failureCode) {
+    return requestPlatform(params, path, 'POST', body, failureCode);
+}
+
+async function getCollectionPage(params, languageCode, cursor) {
+    const query = new URLSearchParams({ languageCode, limit: '100' });
+    if (cursor) query.set('cursor', JSON.stringify(cursor));
+    return requestPlatform(params, '/api/platform/v1/collections?' + query, 'GET', undefined, 'collections_failed');
+}
+
+async function requestPlatform(params, path, method, body, failureCode) {
     const state = coordinator(params.storage);
     const generation = state.generation;
     const sessionResult = await getValid2000NlSession(params);
@@ -238,14 +248,19 @@ async function postPlatformQuery(params, path, body, failureCode) {
     if (!shouldAttach2000NlBearer(url)) {
         return { success: false, error: 'platform_route_not_allowlisted' };
     }
+    // A refresh or a collection preflight can outlive the selected document.
+    if (params.requiredBinding && !await params.isCurrentBinding(params.requiredBinding)) {
+        return { success: false, error: 'stale_selection' };
+    }
+    if (state.generation !== generation) return sessionChanged();
     const response = await params.fetchImpl(url, {
-        method: 'POST',
+        method,
         redirect: 'error',
         headers: {
-            'Content-Type': 'application/json',
+            ...(method === 'POST' && { 'Content-Type': 'application/json' }),
             Authorization: `Bearer ${sessionResult.session.access_token}`,
         },
-        body: JSON.stringify(body),
+        ...(method === 'POST' && { body: JSON.stringify(body) }),
     });
     const payload = await response.json().catch(() => null);
     if (state.generation !== generation) return sessionChanged();
@@ -266,7 +281,7 @@ async function performPlatformLookup(params = {}) {
         contextText: params.contextText || '',
         intent: params.intent || 'dictionary-lookup',
         includeUserState: params.includeUserState !== false,
-        includeTranslations: true,
+        includeTranslations: params.includeTranslations !== false,
     }, 'platform_lookup_failed');
 }
 
@@ -282,6 +297,8 @@ async function lookupPanelDictionary(params) {
             items: items.filter(item => typeof item?.entry?.headword === 'string').map(item => {
                 const { entry, dictionary, match } = item;
                 const capability = item.cardCapabilitiesByType?.['word-to-definition'];
+                const canCollect = match?.relation === 'exact' && validUuid(entry.id) &&
+                    Array.isArray(item.availableActions) && item.availableActions.includes('add-to-list');
                 const actions = [];
                 if (item.availableActions?.includes('copy-to-user-dictionary') && dictionary?.kind !== 'user') actions.push('save');
                 if (capability?.actions?.includes('start-learning')) actions.push('train');
@@ -292,6 +309,12 @@ async function lookupPanelDictionary(params) {
                 return {
                     entryId: text(entry.id), ownerId: text(response.accountId), languageCode: text(entry.languageCode),
                     matchRelation: text(match?.relation), actions,
+                    ...(canCollect && {
+                        canCollect: true,
+                        collectionIds: Array.isArray(item.listMemberships) ? item.listMemberships
+                            .filter(list => list?.kind === 'user' && validUuid(list.id))
+                            .map(list => list.id) : [],
+                    }),
                     ...(text(dictionary?.name) && { dictionaryName: dictionary.name }),
                     headword: entry.headword, partOfSpeech: text(entry.partOfSpeech),
                     definition: text(entry.content?.summary?.definition),
@@ -503,6 +526,7 @@ module.exports = {
     disconnect2000Nl,
     exchangeAuthorizationCode,
     get2000NlSessionState,
+    getCollectionPage,
     performPlatformLookup,
     lookupPanelDictionary,
     translatePlatformText,
