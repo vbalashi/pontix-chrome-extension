@@ -129,8 +129,11 @@ AudioFilms client id, token storage, or source-specific provenance builder.
 ## Chrome Reader preview
 
 `npm run package:reader` uses `build-reader.cjs` to build a standalone, allowlisted
-MV3 tree under `.build/reader/`. It retains the registered Chrome identity and
-panel path. Use a separate profile alongside an existing install. See the
+MV3 tree under `.build/reader/`. The public manifest key in `src/reader/identity.json`
+pins the unpacked Reader ID to `odbdniaogfjdkaalmomnjmlnpphhcnad`. The packer
+binds its Connect client to `pontix_chrome_reader_test`. The standard Extension
+continues to use `pontix_chrome`. Each has its own PKCE callback, consent and
+Chrome storage namespace in the same profile. See the
 [installation and usage notes](docs/reader-test.md).
 
 - `src/reader/readerWorker.js` loads the shared background worker. Its one-shot
@@ -150,4 +153,6 @@ panel path. Use a separate profile alongside an existing install. See the
 - Run `npm test -- --runInBand`, then `npm run package:reader` and
   `node tests/smoke/reader.cjs` with Chrome for Testing in `CHROME_BINARY`,
   Node 22+, OpenSSL and playwright-core on NODE_PATH. Smoke fixtures run in
-  an isolated profile with external routing blocked.
+  an isolated profile with external routing blocked. To verify both builds
+  together, set `READER_COMPANION_BUILD=build` for the Reader smoke after
+  preparing the standard package with local fixture settings.

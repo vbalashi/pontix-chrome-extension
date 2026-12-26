@@ -20,6 +20,8 @@ async function run() {
     assert.ok(process.env.CHROME_BINARY, 'Set CHROME_BINARY to the Chrome for Testing executable');
     const build = path.resolve(process.env.READER_BUILD || '.build/reader');
     assert.ok(fs.existsSync(path.join(build, 'manifest.json')), 'Run npm run package:reader first');
+    const stable = process.env.READER_COMPANION_BUILD && path.resolve(process.env.READER_COMPANION_BUILD);
+    const extensionPaths = stable ? stable + ',' + build : build;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pontix-connect-'));
     const profile = path.join(dir, 'profile');
     const fixture = fixtureServer(dir, true);
@@ -43,12 +45,33 @@ async function run() {
                     ', MAP api-free.deepl.com 127.0.0.1:' +
                     port +
                     ', MAP * ~NOTFOUND, EXCLUDE localhost',
-                '--disable-extensions-except=' + build,
-                '--load-extension=' + build,
+                '--disable-extensions-except=' + extensionPaths,
+                '--load-extension=' + extensionPaths,
             ],
         });
-        const worker = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker'));
-        assert.ok(worker.url().includes('ofmhmmhipihfilncknbacapjhdfhjnhn'));
+        async function findWorker(extensionId) {
+            const predicate = (worker) => new URL(worker.url()).hostname === extensionId;
+            return (
+                ctx.serviceWorkers().find(predicate) ||
+                ctx.waitForEvent('serviceworker', { predicate, timeout: 10000 })
+            );
+        }
+        const worker = await findWorker('odbdniaogfjdkaalmomnjmlnpphhcnad');
+        const companion = stable && (await findWorker('ofmhmmhipihfilncknbacapjhdfhjnhn'));
+        if (companion) {
+            // These are temporary, isolated extension stores in the smoke profile.
+            await companion.evaluate(() => chrome.storage.local.set({ isolationProbe: true }));
+            assert.equal(
+                await worker.evaluate(
+                    async () => !!(await chrome.storage.local.get('isolationProbe')).isolationProbe,
+                ),
+                false,
+            );
+        }
+        assert.equal(
+            await worker.evaluate(() => chrome.identity.getRedirectURL()),
+            'https://odbdniaogfjdkaalmomnjmlnpphhcnad.chromiumapp.org/',
+        );
         const web = ctx.pages()[0];
         const helper = await ctx.newPage();
         await ctx.route(article, (route) =>
@@ -110,6 +133,25 @@ async function run() {
             panel.evaluate("document.getElementById('account').textContent.includes('✓')"),
         );
         await web.bringToFront();
+        assert.equal(
+            await worker.evaluate(
+                async () =>
+                    (await chrome.storage.local.get('pontix2000nlConnectSession')).pontix2000nlConnectSession
+                        ?.client_id,
+            ),
+            'pontix_chrome_reader_test',
+        );
+        if (companion) {
+            assert.equal(
+                await companion.evaluate(
+                    async () =>
+                        !!(await chrome.storage.local.get('pontix2000nlConnectSession'))
+                            .pontix2000nlConnectSession,
+                ),
+                false,
+            );
+            console.log('PASS distinct client IDs and isolated sessions in one profile');
+        }
         console.log('Connected');
         await select(word);
         assert.equal(fixture.calls.lookup, 0);
@@ -196,6 +238,13 @@ async function run() {
         await until('night theme', () => panel.evaluate("document.documentElement.dataset.theme==='dark'"));
         await click('connect-session');
         await until('revoke', () => fixture.calls.revoke === 1);
+        if (companion)
+            assert.equal(
+                await companion.evaluate(
+                    async () => (await chrome.storage.local.get('isolationProbe')).isolationProbe,
+                ),
+                true,
+            );
         panel.close();
         console.log(
             'PASS native Reader, PKCE, selected word, dictionary, collection, learning, review, same-origin frame, theme, logout',

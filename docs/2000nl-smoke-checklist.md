@@ -20,7 +20,18 @@ collection creation and membership. It checks the destination link without
 opening a real learner account.
 The following checks cover an installation against a registered live client.
 
-## Prerequisites
+## Reader preview in the same Chrome profile
+
+Build the standard target with fixture credentials, then run `npm run package:reader`
+and `READER_COMPANION_BUILD=build node tests/smoke/reader.cjs`. The test checks
+both workers and isolated storage in a temporary profile. The Reader authorize,
+token and revoke requests must use `pontix_chrome_reader_test` and the redirect
+must be `https://odbdniaogfjdkaalmomnjmlnpphhcnad.chromiumapp.org/`.
+The standard client and callback below are unchanged. Live registration checks
+use public Connect metadata only. Each client's own callback must be accepted
+and the other callback rejected. No learner grant is needed for this check.
+
+## Standard target prerequisites
 
 - Pontix is loaded from the generated `build/` directory.
 - The shipped build requests the active 2000NL Connected Client `pontix_chrome`. The manifest contains the public key for the Pontix Chrome Web Store item, so unpacked builds also use extension ID `ofmhmmhipihfilncknbacapjhdfhjnhn`. Verify this ID in Chrome before approving access.

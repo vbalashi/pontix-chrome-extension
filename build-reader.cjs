@@ -1,5 +1,20 @@
 // Standalone test target. Do not copy the default build, .env, cloud sync, fixtures or user settings.
 const fs = require('node:fs');
+const { createHash } = require('node:crypto');
+const identity = require('./src/reader/identity.json');
+const base = require('./src/manifest/manifest.json');
+const extensionId = createHash('sha256')
+    .update(Buffer.from(identity.key, 'base64'))
+    .digest('hex')
+    .slice(0, 32)
+    .replace(/./g, (digit) => String.fromCharCode(97 + parseInt(digit, 16)));
+if (
+    identity.extensionId !== extensionId ||
+    identity.key === base.key ||
+    identity.clientId !== 'pontix_chrome_reader_test'
+) {
+    throw new Error('Reader must use the dedicated Chrome and 2000NL client pair.');
+}
 const path = require('node:path');
 const out = path.join(__dirname, '.build', 'reader');
 fs.rmSync(out, { recursive: true, force: true });
@@ -7,7 +22,14 @@ fs.mkdirSync(path.join(out, 'html'), { recursive: true });
 function copy(src, dest) {
     fs.cpSync(path.join(__dirname, src), path.join(out, dest), { recursive: true });
 }
-const base = require('./src/manifest/manifest.json');
+// Bind the shared Connect module at build time. Keep the default target unchanged.
+const platform = fs.readFileSync(path.join(__dirname, 'src/scripts/platformClient.js'), 'utf8');
+const declaration = "export const DEFAULT_2000NL_CLIENT_ID = 'pontix_chrome';";
+if (platform.split(declaration).length !== 2) throw new Error('Review the platform client ID binding.');
+fs.writeFileSync(
+    path.join(out, 'platformClient.js'),
+    platform.replace(declaration, "export const DEFAULT_2000NL_CLIENT_ID = '" + identity.clientId + "';"),
+);
 const hosts = [
     '2000.dilum.io',
     'api.mymemory.translated.net',
@@ -19,9 +41,10 @@ const hosts = [
 const urls = hosts.map((h) => 'https://' + h);
 const manifest = {
     ...base,
-    name: 'Pontix Reader · Test',
-    version: '2.0.0',
-    version_name: '2.0.0 · Reader Preview 1',
+    key: identity.key,
+    name: identity.name,
+    version: identity.version,
+    version_name: identity.version + ' · Reader Preview 2',
     description: 'Переводы в контексте, личные заметки и коллекции 2000NL. Тестовая сборка.',
     minimum_chrome_version: '116',
     permissions: ['activeTab', 'identity', 'storage', 'sidePanel', 'contextMenus'],
@@ -36,11 +59,10 @@ const manifest = {
             js: ['readingContext.js', 'readerFrames.js', 'content.js'],
         },
     ],
-    action: { default_title: 'Pontix Reader · Test', default_icon: base.icons },
+    action: { default_title: identity.name + ' ' + identity.version, default_icon: base.icons },
 };
 fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 for (const f of [
-    'platformClient',
     'sourceBinding',
     'security',
     'panelCollectionClient',

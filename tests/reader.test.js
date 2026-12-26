@@ -19,7 +19,23 @@ afterAll(() => {
 });
 test('Reader is independent of the legacy build, with the registered Chrome identity and selected artwork', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(build, 'manifest.json')));
-    expect(manifest.key).toBe(require('../src/manifest/manifest.json').key);
+    const base = require('../src/manifest/manifest.json');
+    const { createHash } = require('node:crypto');
+    const chromeId = (key) =>
+        createHash('sha256')
+            .update(Buffer.from(key, 'base64'))
+            .digest('hex')
+            .slice(0, 32)
+            .replace(/./g, (c) => String.fromCharCode(97 + parseInt(c, 16)));
+    expect(chromeId(base.key)).toBe('ofmhmmhipihfilncknbacapjhdfhjnhn');
+    expect(chromeId(manifest.key)).toBe('odbdniaogfjdkaalmomnjmlnpphhcnad');
+    expect(manifest.name).toBe('Pontix Reader · Test');
+    const bundled = fs.readFileSync(path.join(build, 'platformClient.js'), 'utf8');
+    expect(bundled).toContain("DEFAULT_2000NL_CLIENT_ID = 'pontix_chrome_reader_test'");
+    expect(bundled).not.toContain("'pontix_chrome'");
+    expect(fs.readFileSync(path.join(project, 'src/scripts/platformClient.js'), 'utf8')).toContain(
+        "DEFAULT_2000NL_CLIENT_ID = 'pontix_chrome'",
+    );
     expect(manifest.permissions.sort()).toEqual([
         'activeTab',
         'contextMenus',

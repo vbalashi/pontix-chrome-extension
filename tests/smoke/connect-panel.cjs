@@ -45,6 +45,8 @@ function fixtureServer(dir, reader=false) {
     const eventIds = new Set();
     const draftId = 'gds_fixture';
     const listId = randomUUID();
+    const expectedClient = reader ? 'pontix_chrome_reader_test' : 'pontix_chrome';
+    const expectedId = reader ? 'odbdniaogfjdkaalmomnjmlnpphhcnad' : 'ofmhmmhipihfilncknbacapjhdfhjnhn';
     const listName = reader ? 'Из Pontix · NL' : 'From Pontix · NL';
     const collections = { reads: 0, created: 0, added: 0 };
     const candidateId = 'gdc_fixture';
@@ -90,7 +92,8 @@ function fixtureServer(dir, reader=false) {
                 const args = url.searchParams;
                 assert.equal(args.get('response_type'), 'code');
                 assert.equal(args.get('code_challenge_method'), 'S256');
-                assert.equal(args.get('client_id'), 'pontix_chrome');
+                assert.equal(args.get('client_id'), expectedClient);
+                assert.equal(args.get('redirect_uri'), 'https://' + expectedId + '.chromiumapp.org/');
                 assert.deepEqual(args.get('scope').split(' ').sort(), ['offline_access', 'platform:read', 'platform:write']);
                 assert.match(args.get('redirect_uri'), /^https:\/\/[a-p]{32}\.chromiumapp\.org\/$/);
                 assert.ok(args.get('state'));
@@ -139,7 +142,7 @@ function fixtureServer(dir, reader=false) {
                 calls.exchange++;
                 assert.equal(calls.approve, 1);
                 assert.equal(body.grant_type, 'authorization_code');
-                assert.equal(body.client_id, 'pontix_chrome');
+                assert.equal(body.client_id, expectedClient);
                 assert.equal(body.redirect_uri, grant.callback);
                 assert.equal(body.code, grant.code);
                 assert.ok(createHash('sha256').update(body.code_verifier).digest('base64url') === grant.challenge);
@@ -148,6 +151,7 @@ function fixtureServer(dir, reader=false) {
                 return;
             }
             if (url.pathname === '/api/connect/revoke') {
+                assert.equal(body.client_id, expectedClient);
                 calls.revoke++;
                 json({ revoked: true });
                 return;

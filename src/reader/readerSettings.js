@@ -296,7 +296,10 @@ export function screens(api) {
             page.append(field(providers[provider], key), status, controls);
             info();
         }
-        page.append(el('hr'), el('small', 'Pontix Reader · 2.0.0 · Тестовая версия'));
+        page.append(
+            el('hr'),
+            el('small', chrome.runtime.getManifest().name + ' · ' + chrome.runtime.getManifest().version),
+        );
     }
     return { profiles, settings };
 }
