@@ -60,6 +60,11 @@
     width: 100%;
 }
 
+.collection-chooser small {
+    display: block;
+    color: var(--text-secondary);
+}
+
 .collection-chooser > .secondary-button {
     width: 100%;
 }

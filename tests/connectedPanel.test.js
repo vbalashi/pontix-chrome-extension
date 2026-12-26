@@ -22,6 +22,7 @@ async function openPanel(respond, initialConnected = true) {
         return { success: true, session: { connected } };
     });
     window.chrome = { runtime: { sendMessage: send } };
+    window.eval(fs.readFileSync(path.join(src, 'scripts/collectionChooser.js'), 'utf8'));
     window.eval(code);
     const panel = window.createConnectedPanel();
     await panel.initialize();
@@ -241,5 +242,59 @@ test('shares the heading for exact senses while keeping actions separate and dis
         expect(result.textContent).toContain('account has changed');
         expect(result.textContent).not.toContain('sofa');
         expect(result.querySelector('button')).toBeNull();
+    } finally { dom.window.close(); }
+});
+
+test('the panel loads its collection chooser before the controller and never applies old memberships to a new selection', async () => {
+    const row = { entryId: 'one', ownerId: 'owner', languageCode: 'nl', headword: 'bank',
+        actions: ['train'], canCollect: true, matchRelation: 'exact' };
+    let respond;
+    const { dom, panel, send, byId } = await openPanel(message => {
+        if (message.action === 'platformLookup') return { success: true, result: { items: [row] } };
+        return new Promise(resolve => { respond = resolve; });
+    });
+    try {
+        const scripts = [...dom.window.document.scripts].map(script => script.getAttribute('src'));
+        expect(scripts).toContain('../collectionChooser.js');
+        expect(scripts.indexOf('../collectionChooser.js')).toBeLessThan(scripts.indexOf('../connectedPanel.js'));
+        panel.setSelection('bank', 'Een bank.', 'nl', binding);
+        byId('connect-lookup').click();
+        await tick();
+        const results = byId('connect-result');
+        const toggle = results.querySelector('.collection-chooser > button');
+        expect(send).toHaveBeenCalledTimes(2);
+        toggle.click();
+        expect(results.querySelector('[data-connect-action=learn]').disabled).toBe(true);
+        expect(send.mock.calls.at(-1)[0]).toEqual({
+            action: 'platformCollections', version: 1, ownerId: 'owner', languageCode: 'nl',
+        });
+        panel.setSelection('boek', 'Een boek.', 'nl', { ...binding, selectedText: 'boek' });
+        respond({ success: true, result: { collections: [{ id: 'list', name: 'Old', itemCount: 1 }] } });
+        await tick();
+        expect(results.textContent).toBe('');
+        toggle.click();
+        expect(send).toHaveBeenCalledTimes(3);
+        expect(byId('connect-lookup').disabled).toBe(false);
+    } finally { dom.window.close(); }
+});
+
+test('a collection session change discards the previous account and all retained answers', async () => {
+    const { dom, panel, byId } = await openPanel(message => {
+        if (message.action === 'platformLookup') return { success: true, result: { items: [{
+            entryId: 'one', ownerId: 'owner', languageCode: 'nl', headword: 'bank', actions: [],
+            canCollect: true, matchRelation: 'exact',
+        }] } };
+        return { success: false, error: '2000nl_session_changed' };
+    });
+    try {
+        panel.setSelection('bank', 'Een bank.', 'nl', binding);
+        byId('connect-lookup').click();
+        await tick();
+        const results = byId('connect-result');
+        results.querySelector('.collection-chooser > button').click();
+        await tick();
+        expect(results.textContent).toContain('account has changed');
+        expect(results.querySelector('.collection-chooser')).toBeNull();
+        expect(byId('connect-lookup').disabled).toBe(false);
     } finally { dom.window.close(); }
 });

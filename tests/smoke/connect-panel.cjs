@@ -44,6 +44,9 @@ function fixtureServer(dir) {
     const actions = [];
     const eventIds = new Set();
     const draftId = 'gds_fixture';
+    const listId = randomUUID();
+    const listName = 'From Pontix · NL';
+    const collections = { reads: 0, created: 0, added: 0 };
     const candidateId = 'gdc_fixture';
     let learning = false;
     let grant;
@@ -105,6 +108,17 @@ function fixtureServer(dir) {
                 res.writeHead(204).end();
                 return;
             }
+            if (url.pathname === '/api/platform/v1/collections') {
+                assert.equal(req.method, 'GET');
+                assert.ok(req.headers.authorization === 'Bearer ' + tokens.access_token);
+                assert.equal(url.searchParams.get('languageCode'), 'nl');
+                assert.equal(url.searchParams.get('limit'), '100');
+                collections.reads++;
+                const rows = [{ id: copiedId, name: 'Public', ownership: 'owned', isShared: true, itemCount: 3 }];
+                if (collections.created) rows.push({ id: listId, name: listName, ownership: 'owned', isShared: false, itemCount: collections.added });
+                json({ revision: 1, collections: rows, nextCursor: null });
+                return;
+            }
             assert.equal(req.method, 'POST');
             let raw = '';
             for await (const chunk of req) raw += chunk;
@@ -135,7 +149,7 @@ function fixtureServer(dir) {
                     return;
                 }
                 assert.equal(body.query, word);
-                assert.equal(body.contextText, sentence);
+                assert.equal(body.contextText, body.includeTranslations ? sentence : '');
                 assert.equal(body.languageCode, 'nl');
                 const content = { headword: word, summary: { definition }, meanings: [{ definition }], sections: [{ kind: 'meaning', text: definition }] };
                 const capability = learning
@@ -145,11 +159,25 @@ function fixtureServer(dir) {
                     entry: { id: entryId, languageCode: 'nl', headword: word, content },
                     match: { queriedForm: word, relation: 'exact' },
                     cardCapabilitiesByType: { 'word-to-definition': capability },
-                    availableActions: ['copy-to-user-dictionary'],
+                    availableActions: ['copy-to-user-dictionary', 'add-to-list'],
+                    listMemberships: collections.added ? [{ id: listId, kind: 'user' }] : [],
                 }] });
                 return;
             }
             if (url.pathname === '/api/platform/v1/actions') {
+                if (body.action === 'create-user-list') {
+                    assert.deepEqual(body, { action: 'create-user-list', languageCode: 'nl', name: listName });
+                    assert.equal(++collections.created, 1);
+                    json({ ok: true, action: body.action, listId, list: { id: listId, name: listName, kind: 'user' } });
+                    return;
+                }
+                if (body.action === 'add-to-list') {
+                    assert.deepEqual(body, { action: 'add-to-list', entryId, listId });
+                    assert.equal(collections.created, 1);
+                    assert.equal(++collections.added, 1);
+                    json({ ok: true, action: body.action, entryId, listId });
+                    return;
+                }
                 assert.equal(body.entryId, entryId);
                 assert.match(body.clientEventId, /^[0-9a-f-]{36}$/i);
                 assert.ok(!eventIds.has(body.clientEventId));
@@ -214,7 +242,7 @@ function fixtureServer(dir) {
             res.writeHead(400).end();
         }
     });
-    return { server, calls, partnerCalls, actions, check: () => { if (failure) throw failure; } };
+    return { server, calls, partnerCalls, actions, collections, listId, check: () => { if (failure) throw failure; } };
 }
 
 // Chrome exposes its native side panel and identity dialog as DevTools targets.
@@ -304,13 +332,26 @@ async function run() {
         const consent = await target(profile, url => url.startsWith(origin + '/connect/authorize'));
         await consent.evaluate("document.getElementById('approve').click()");
         consent.close();
-        await until('connected session', () => panel.evaluate("document.getElementById('connect-sign-out')?.checkVisibility()"));
+        await until('connected session', () => panel.evaluate("document.getElementById('connect-sign-in').hidden"));
         await web.bringToFront();
         await panel.evaluate("const source = document.getElementById('source-language'); source.value = 'auto'; source.dispatchEvent(new Event('change', { bubbles: true }))");
         await select(word);
         assert.equal(fixture.calls.lookup, 0);
         await click('connect-lookup');
         await until('dictionary definition', () => resultIncludes(definition));
+        assert.deepEqual(fixture.actions, []);
+        assert.deepEqual(fixture.collections, { reads: 0, created: 0, added: 0 });
+        await clickSelector('.collection-chooser > button');
+        await until('hidden shared list', () => resultIncludes('No private collections'));
+        await clickSelector('.collection-chooser fieldset .text-button');
+        await clickSelector('.collection-chooser fieldset .primary-button');
+        await until('created empty private collection', () => resultIncludes('Collection created.'));
+        assert.equal(fixture.collections.added, 0);
+        await clickSelector('.collection-chooser fieldset .primary-button');
+        await until('confirmed membership', () => resultIncludes('Meaning added.'));
+        const href = await panel.evaluate("document.querySelector('.collection-chooser a').href");
+        assert.equal(href, origin + '/?destination=statistics&view=words&goal=personal&topic=' + fixture.listId);
+        assert.deepEqual(fixture.collections, { reads: 2, created: 1, added: 1 });
         assert.deepEqual(fixture.actions, []);
         await learnerAction('save');
         await until('dictionary copy', () => fixture.actions.includes('copy-to-user-dictionary'));
@@ -325,7 +366,7 @@ async function run() {
         await worker.evaluate(id => chrome.sidePanel.close({ windowId: id }), windowId);
         await until('panel closed', () => worker.evaluate(async () => !(await chrome.runtime.getContexts({ contextTypes: ['SIDE_PANEL'] })).length));
         panel = await openPanel();
-        await until('restored session', () => panel.evaluate("document.getElementById('connect-sign-out')?.checkVisibility()"));
+        await until('restored session', () => panel.evaluate("document.getElementById('connect-sign-in').hidden"));
         await select(phrase);
         assert.equal(fixture.calls.translate, 0);
         await click('connect-translate');
@@ -373,13 +414,15 @@ async function run() {
         assert.equal(await panel.evaluate("document.querySelector('.translation-box .language-select').value"), 'ru');
         await until('French DeepL result', () => panel.evaluate(
             "document.querySelector('.translation-box[data-provider=deepl] .translation-text')?.textContent === 'DeepL fixture result FR'"));
+        await click('global-settings-button');
         await click('connect-sign-out');
+        await click('back-button');
         await until('disconnected', () => panel.evaluate("document.getElementById('connect-sign-in')?.checkVisibility()"));
         await until('revoke', () => fixture.calls.revoke === 1);
         panel.close();
         assert.deepEqual(fixture.actions, ['copy-to-user-dictionary', 'start-learning', 'success', 'fail']);
-        assert.deepEqual(fixture.calls, { lookup: 6, authorize: 1, approve: 1, exchange: 1, translate: 1, revoke: 1, personal: 3, search: 1, draft: 1, saveDraft: 1 });
-        console.log('PASS: single PKCE login, dictionary lookup and search, explicit training and save, literal and contextual translation, simultaneous opt-in Google and DeepL blocks with independent targets, disconnect.');
+        assert.deepEqual(fixture.calls, { lookup: 7, authorize: 1, approve: 1, exchange: 1, translate: 1, revoke: 1, personal: 3, search: 1, draft: 1, saveDraft: 1 });
+        console.log('PASS: PKCE login, dictionary and search, private collection creation, membership and practice link, explicit training and save, literal and contextual translation, opt-in Google and DeepL targets, disconnect.');
     } finally {
         if (ctx) await ctx.close();
         await new Promise(resolve => fixture.server.close(resolve));

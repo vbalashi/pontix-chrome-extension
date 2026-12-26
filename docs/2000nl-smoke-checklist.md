@@ -14,7 +14,10 @@ CHROME_BINARY="/path/to/chrome" node tests/smoke/connect-panel.cjs
 
 If Playwright is installed outside this repository, set `NODE_PATH` to its
 parent `node_modules` directory. The test uses a temporary Chrome profile and
-local HTTPS fixtures for consent, token exchange, source-language lookup, examples, card actions, and account and personal-provider translation.
+local HTTPS fixtures for consent, token exchange, source-language lookup,
+examples, card actions, account and personal-provider translation, and private
+collection creation and membership. It checks the destination link without
+opening a real learner account.
 The following checks cover an installation against a registered live client.
 
 ## Prerequisites
@@ -70,7 +73,7 @@ The following checks cover an installation against a registered live client.
    - Verify `/api/connect/token` refreshes the token before the Platform call.
 
 6. Disconnect
-   - Trigger `disconnect2000nl`.
+   - In Settings, choose Disconnect for 2000NL to trigger `disconnect2000nl`.
    - Verify `/api/connect/revoke` is called and `get2000nlSession` reports
      `connected: false`.
 
@@ -78,6 +81,15 @@ The following checks cover an installation against a registered live client.
    - Try `chrome://`, extension pages, `file://`, and a cross-origin iframe case.
    - Verify actions fail or degrade explicitly rather than silently attributing
      private content to the wrong source.
+
+8. Private collection (isolated fixtures or an authorized test account)
+   - Look up an exact meaning with the add-to-list capability.
+   - Choose Add to collection and confirm that shared lists are excluded.
+   - Create a private collection. Check that creation alone adds no meanings.
+   - Choose Add this meaning and confirm that membership changes once.
+   - Open in 2000NL with the matching study language. Confirm that the
+     collection is selected and that nothing has started a lesson.
+   - Check that switching tabs or accounts clears the chooser.
 
 ## Evidence To Record
 

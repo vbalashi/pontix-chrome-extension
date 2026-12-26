@@ -43,6 +43,7 @@ function createConnectedPanel() {
         translate.disabled = unavailable;
         byId('connect-language-hint').hidden = !connected || !selection || Boolean(language);
         for (const button of result.querySelectorAll('[data-connect-action]')) button.disabled = unavailable;
+        for (const chooser of result.querySelectorAll('.collection-chooser')) chooser.inert = unavailable;
     }
 
     function resetResult() {
@@ -166,7 +167,7 @@ function createConnectedPanel() {
             }
             // Refresh capabilities after a confirmed write. Never replay the mutation to refresh the view.
             saved = true;
-            for (const button of result.querySelectorAll('[data-connect-action]')) button.remove();
+            for (const node of result.querySelectorAll('[data-connect-action], .collection-chooser')) node.remove();
             feedback.textContent = confirmation;
             const refreshed = await command('platformLookup', lookupFields());
             if (ownerRevision !== revision) return;
@@ -193,6 +194,32 @@ function createConnectedPanel() {
                 updateControls();
             }
         }
+    }
+
+    function collectionOptions(section, entry) {
+        const ownerRevision = revision;
+        const isCurrent = () => connected && !authBusy && ownerRevision === revision && result.contains(section);
+        attachCollectionChooser({
+            parent: section, entry, binding, isCurrent,
+            async command(action, fields) {
+                if (!isCurrent() || working) return { success: false };
+                working = true;
+                updateControls();
+                try {
+                    const response = await command(action, fields);
+                    if (isCurrent() && (response?.status === 401 ||
+                        ['2000nl_session_changed', 'missing_2000nl_session', 'missing_refresh_token', 'invalid_grant'].includes(response?.error))) {
+                        showError(response, section, 'Reconnect to 2000NL.');
+                    }
+                    return response;
+                } finally {
+                    if (ownerRevision === revision) {
+                        working = false;
+                        updateControls();
+                    }
+                }
+            },
+        });
     }
 
     function renderEntries(items) {
@@ -231,7 +258,8 @@ function createConnectedPanel() {
                     saveAction('platformCardAction', fields, feedback, ownerRevision, confirmations[operation]);
                 });
             }
-            if (!binding && entry.actions.length) feedback.textContent = 'Select text on a supported page to use learning actions.';
+            if (binding && entry.canCollect) collectionOptions(section, entry);
+            if (!binding && (entry.actions.length || entry.canCollect)) feedback.textContent = 'Select text on a supported page to use learning actions.';
         }
     }
 
@@ -240,8 +268,15 @@ function createConnectedPanel() {
         appendText(translation, 'strong', 'In context', 'connect-entry-label');
         appendText(translation, 'p', data.translatedText, 'connect-translation');
         appendText(translation, 'p', data.translatorComment, 'connect-help');
-        appendText(translation, 'strong', 'Literal', 'connect-entry-label');
-        appendText(translation, 'p', data.literalTranslatedText || 'Literal translation unavailable.');
+        if (data.literalTranslatedText) {
+            const literal = document.createElement('details');
+            literal.className = 'connect-literal';
+            appendText(literal, 'summary', 'Literal');
+            appendText(literal, 'p', data.literalTranslatedText);
+            translation.append(literal);
+        } else {
+            appendText(translation, 'p', 'Literal translation unavailable.', 'connect-help');
+        }
     }
 
     function renderDraft(data) {
@@ -306,6 +341,12 @@ function createConnectedPanel() {
         const answer = answers[action];
         answer.textContent = progress;
         result.prepend(answer);
+        // The examples and draft controls can sit below a long dictionary entry.
+        // Reveal the new answer without moving focus out of the reader.
+        const pane = result.closest('.page-content');
+        if (pane && result.getBoundingClientRect().top < pane.getBoundingClientRect().top) {
+            pane.scrollTop += result.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+        }
         working = true;
         updateControls();
         requestResult(action, fields, revision);

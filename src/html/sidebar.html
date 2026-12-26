@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <title>Pontix</title>
     <link rel="stylesheet" href="../styles/sidebar.css">
+    <link rel="stylesheet" href="../styles/collectionChooser.css">
 </head>
 <body>
     <!-- Main container with sliding pages -->
@@ -45,19 +46,20 @@
                 <section id="connect-panel" aria-label="2000NL dictionary and translation">
                     <header class="source-card-header">
                         <h2><span class="icon icon-book" aria-hidden="true"></span>2000NL</h2>
-                        <button class="text-button" id="connect-sign-out" hidden>Disconnect</button>
                     </header>
                     <p id="connect-status" role="status">Checking connection…</p>
                     <button class="primary-button" id="connect-sign-in" disabled>Sign in to 2000NL</button>
                     <div class="connect-actions">
                         <button class="primary-button" id="connect-lookup" disabled>Dictionary</button>
                         <button class="secondary-button" id="connect-translate" aria-label="Translate in context" disabled>Translate</button>
+                    </div>
+                    <p id="connect-language-hint" class="connect-help" hidden>Choose a source language to look up words, find examples or draft a card.</p>
+                    <div id="connect-result" aria-live="polite"></div>
+                    <div class="connect-actions">
                         <button class="text-button" id="connect-search" disabled>Find examples</button>
                         <button class="text-button" id="connect-generate" aria-label="Draft a card with AI" disabled><span class="icon icon-sparkles" aria-hidden="true"></span>Draft a card</button>
                     </div>
-                    <p id="connect-language-hint" class="connect-help" hidden>Choose a source language to look up words, find examples or draft a card.</p>
-                    <p class="connect-help">Requests share text and context with 2000NL. Card actions may include the page address.</p>
-                    <div id="connect-result" aria-live="polite"></div>
+                    <p class="connect-help">2000NL receives the selection and its sentence. Learning actions can include the page address.</p>
                 </section>
 
                 <div id="personal-providers" hidden>
@@ -160,6 +162,7 @@
                             <input type="password" id="gemini-api-key" placeholder="Enter API key">
                         </div>
                     </div>
+                    <button id="update-languages-models" class="secondary-button">Update languages and models</button>
                     </div>
                 </details>
                 <details class="settings-group general-settings-section">
@@ -356,9 +359,11 @@
                     <div class="security-message" id="security-message" style="display: none;"></div>
                     </div>
                 </details>
-                <div class="settings-actions">
-                    <button id="update-languages-models" class="secondary-button">Update Languages & Models</button>
-                </div>
+                <section class="connected-account" aria-label="2000NL connection">
+                    <span class="icon icon-book" aria-hidden="true"></span>
+                    <span>2000NL</span>
+                    <button class="text-button" id="connect-sign-out" hidden>Disconnect</button>
+                </section>
             </div>
         </div>
     </div>
@@ -389,6 +394,7 @@
     <script src="../supabase-client.js"></script>
     <!-- Include main sidebar script -->
     <script src="../panelSelection.js"></script>
+    <script src="../collectionChooser.js"></script>
     <script src="../connectedPanel.js"></script>
     <script src="../sidebar.js"></script>
 </body>

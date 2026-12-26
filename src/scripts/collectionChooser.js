@@ -127,6 +127,7 @@ function attachCollectionChooser({ parent, entry, binding, command, isCurrent })
             link.href = url.href;
             link.target = '_blank';
             link.rel = 'noopener noreferrer';
+            append(target, 'small', 'If the collection is missing, switch your study language to ' + languageCode.toUpperCase() + ' in 2000NL.');
             link.addEventListener('click', event => {
                 if (!isCurrent() || !root.contains(link)) event.preventDefault();
             });

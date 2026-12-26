@@ -100,6 +100,20 @@ calls the corresponding Platform endpoint and returns display fields to the
 panel. Phrase translation uses the account's target language and requires
 `platform:write` for server-side translation work.
 
+`readingContext.js` runs before `content.js` in the same isolated world. It
+extracts visible runs around the actual Range, including words split by inline
+markup. It bounds the traversal and character window before messaging. Only
+the top frame participates. The panel highlights a repeated form only when the
+offsets refer to the displayed sentence. See the [reading panel](docs/reading-panel.md).
+
+`connectedPanel.js` retains separate responses for one current selection.
+`collectionChooser.js` renders the private destination list and requests each
+write separately. `panelCollectionClient.js` owns the three worker commands.
+The worker checks the account, document, exact lookup capability and owned
+private destination before adding a meaning. It never accepts an arbitrary
+URL or a sharing confirmation from the panel. Collection membership carries
+neither an exercise grade nor a page address.
+
 ## External Dependencies
 
 Production extension paths use bundled code. Runtime remote-code/CDN loading is

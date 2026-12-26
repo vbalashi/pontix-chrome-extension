@@ -17,10 +17,11 @@ const panel = { id: 'pontix', url: 'chrome-extension://pontix/html/sidebar.html'
 const fields = { languageCode, ownerId };
 const add = { ...fields, listId, entryId, sourceBinding };
 const create = { ...fields, name, sourceBinding };
+const createdAt = '2026-01-02T03:04:05.001000Z';
 const catalog = { revision: 1, nextCursor: null, collections: [
-    { id: listId, name, itemCount: 0, ownership: 'owned', isShared: false, labelIds: [otherId] },
-    { id: otherId, name, itemCount: 5, ownership: 'owned', isShared: true },
-    { id: entryId, name, itemCount: 8, ownership: 'received', isShared: false },
+    { id: listId, name, itemCount: 0, ownership: 'owned', isShared: false, labelIds: [otherId], createdAt },
+    { id: otherId, name, itemCount: 5, ownership: 'owned', isShared: true, labelIds: [], createdAt },
+    { id: entryId, name, itemCount: 8, ownership: 'received', isShared: false, labelIds: [], createdAt },
 ] };
 const item = {
     entry: { id: entryId, headword: 'huis', languageCode }, match: { relation: 'exact' },
@@ -132,7 +133,7 @@ assert.equal(calls.splice(0).includes('actions'), false);
 const firstPage = Array.from({ length: 100 }, (_, i) => ({
     ...catalog.collections[1], id: 'c33a2f47-d3ff-4526-a407-' + String(i).padStart(12, '0'),
 }));
-const nextCursor = { id: firstPage.at(-1).id, key: '2026-01-02T03:04:05.001Z', scope: 'a'.repeat(64) };
+const nextCursor = { id: firstPage.at(-1).id, key: createdAt, scope: 'a'.repeat(64) };
 onCatalog = search => {
     if (!search.has('cursor')) return { revision: 1, collections: firstPage, nextCursor };
     assert.deepEqual(JSON.parse(search.get('cursor')), nextCursor);
