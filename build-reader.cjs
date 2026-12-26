@@ -31,7 +31,7 @@ fs.writeFileSync(
     platform.replace(declaration, "export const DEFAULT_2000NL_CLIENT_ID = '" + identity.clientId + "';"),
 );
 const hosts = [
-    '2000.dilum.io',
+    'app.2000nl.app',
     'api.mymemory.translated.net',
     'translate.googleapis.com',
     'api.openai.com',
@@ -44,7 +44,7 @@ const manifest = {
     key: identity.key,
     name: identity.name,
     version: identity.version,
-    version_name: identity.version + ' · Reader Preview 2',
+    version_name: identity.version + ' · Reader Preview 3',
     description: 'Переводы в контексте, личные заметки и коллекции 2000NL. Тестовая сборка.',
     minimum_chrome_version: '116',
     permissions: ['activeTab', 'identity', 'storage', 'sidePanel', 'contextMenus'],

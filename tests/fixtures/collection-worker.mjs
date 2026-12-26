@@ -55,7 +55,7 @@ let receipt;
 globalThis.fetch = async (url, init) => {
     const { origin, pathname, searchParams } = new URL(url);
     calls.push(pathname.split('/').at(-1));
-    assert.equal(origin, 'https://2000.dilum.io');
+    assert.equal(origin, 'https://app.2000nl.app');
     assert.equal(init.redirect, 'error');
     assert.equal(init.headers.Authorization, 'Bearer fixture');
     let body;

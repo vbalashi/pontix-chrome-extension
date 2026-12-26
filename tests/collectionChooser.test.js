@@ -51,7 +51,7 @@ test('opening is read-only and membership and actions use IDs even for duplicate
     expect(select.value).toBe('list-2');
     expect(button('Add this meaning')).toBeUndefined();
     const link = parent.querySelector('a');
-    expect(link.href).toBe('https://2000.dilum.io/?destination=statistics&view=words&goal=personal&topic=list-2');
+    expect(link.href).toBe('https://app.2000nl.app/?destination=statistics&view=words&goal=personal&topic=list-2');
     expect(link.target).toBe('_blank');
     expect(link.rel).toContain('noopener');
     select.value = 'list-1';

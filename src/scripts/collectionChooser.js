@@ -122,7 +122,7 @@ function attachCollectionChooser({ parent, entry, binding, command, isCurrent })
         if (membership.has(listId)) {
             append(target, 'div', 'In this collection');
             const link = append(target, 'a', 'Open in 2000NL');
-            const url = new URL('https://2000.dilum.io/?destination=statistics&view=words&goal=personal');
+            const url = new URL('https://app.2000nl.app/?destination=statistics&view=words&goal=personal');
             url.searchParams.set('topic', listId);
             link.href = url.href;
             link.target = '_blank';

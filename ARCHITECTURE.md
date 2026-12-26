@@ -80,8 +80,8 @@ freeze one explicit action envelope.
 boundary. It builds PKCE authorize URLs, exchanges and refreshes opaque Connect
 sessions, revokes sessions, performs read-only lookup and contextual translation, and submits explicit
 learning actions from a frozen source binding. Bearer tokens are attached only
-to allowlisted `https://2000.dilum.io/api/connect/*` and
-`https://2000.dilum.io/api/platform/v1/*` routes.
+to allowlisted `https://app.2000nl.app/api/connect/*` and
+`https://app.2000nl.app/api/platform/v1/*` routes.
 
 Connect refresh is single-flight per trusted local-storage owner and connected
 client in the service worker. Callers re-read local storage before refresh so a
@@ -127,6 +127,13 @@ Connected Client. It must not proxy through AudioFilms and must not reuse the
 AudioFilms client id, token storage, or source-specific provenance builder.
 
 ## Chrome Reader preview
+
+Use `https://app.2000nl.app` for the application, Connect and Platform.
+Reader 2.0.1 is the last build with the previous origin. Keep the unpacked
+installation in `browsers/chrome/build/reader-test/` under the main project root.
+The directory is ignored, separate from the standard build lifecycle and stable
+across worktree changes. Promote only verified artifacts there. Build and test
+in the isolated checkout without overwriting an active installation.
 
 `npm run package:reader` uses `build-reader.cjs` to build a standalone, allowlisted
 MV3 tree under `.build/reader/`. The public manifest key in `src/reader/identity.json`

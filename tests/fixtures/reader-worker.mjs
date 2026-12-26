@@ -75,7 +75,7 @@ const params = {
     isCurrentBinding: async () => true,
     fetchImpl: async (url, init) => {
         const { origin, pathname } = new URL(url);
-        assert.equal(origin, 'https://2000.dilum.io');
+        assert.equal(origin, 'https://app.2000nl.app');
         assert.ok(init.headers.Authorization === 'Bearer ' + session.access_token);
         const body = init.body && JSON.parse(init.body);
         if (pathname.endsWith('/entries/' + entryId)) {

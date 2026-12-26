@@ -46,7 +46,7 @@ function memoryStorage(initial = {}) {
 
 test('connect authorize URL uses PKCE and requested connected-client scopes', async () => {
     const url = new URL(await buildConnectAuthorizeUrl({
-        baseUrl: 'https://2000.dilum.io/',
+        baseUrl: 'https://app.2000nl.app/',
         clientId: 'pontix_chrome_dev',
         redirectUri: 'https://extension.chromiumapp.org/',
         scopes: ['platform:read', 'platform:write', 'offline_access'],
@@ -54,7 +54,7 @@ test('connect authorize URL uses PKCE and requested connected-client scopes', as
         codeVerifier: 'verifier-1',
     }));
 
-    expect(url.origin + url.pathname).toBe('https://2000.dilum.io/connect/authorize');
+    expect(url.origin + url.pathname).toBe('https://app.2000nl.app/connect/authorize');
     expect(url.searchParams.get('client_id')).toBe('pontix_chrome_dev');
     expect(url.searchParams.get('redirect_uri')).toBe('https://extension.chromiumapp.org/');
     expect(url.searchParams.get('scope')).toBe('platform:read platform:write offline_access');
@@ -98,7 +98,7 @@ test('connect flow exchanges code and stores only opaque 2000nl session in local
         success: true,
         session: { connected: true, clientId: 'pontix_chrome_dev' },
     });
-    expect(calls[0].url).toBe('https://2000.dilum.io/api/connect/token');
+    expect(calls[0].url).toBe('https://app.2000nl.app/api/connect/token');
     expect(JSON.parse(calls[0].init.body)).toMatchObject({
         grant_type: 'authorization_code',
         client_id: 'pontix_chrome_dev',
@@ -122,7 +122,7 @@ test('refresh rotates stored 2000nl tokens', async () => {
     const result = await refresh2000NlSession({
         storage,
         fetchImpl: async (url, init) => {
-            expect(url).toBe('https://2000.dilum.io/api/connect/token');
+            expect(url).toBe('https://app.2000nl.app/api/connect/token');
             expect(JSON.parse(init.body)).toMatchObject({
                 grant_type: 'refresh_token',
                 client_id: 'pontix_chrome_dev',
@@ -183,8 +183,8 @@ test('lookup is read-only and refreshes expired sessions before calling platform
 
     expect(result).toEqual({ success: true, result: { query: 'huis', items: [] } });
     expect(calls.map((call) => call.url)).toEqual([
-        'https://2000.dilum.io/api/connect/token',
-        'https://2000.dilum.io/api/platform/v1/lookup',
+        'https://app.2000nl.app/api/connect/token',
+        'https://app.2000nl.app/api/platform/v1/lookup',
     ]);
     expect(JSON.parse(calls[1].init.body)).toMatchObject({
         query: 'huis',
@@ -242,7 +242,7 @@ test('platform action posting attaches bearer only to allowlisted 2000nl route',
     });
 
     expect(response.success).toBe(true);
-    expect(calls[0].url).toBe('https://2000.dilum.io/api/platform/v1/actions');
+    expect(calls[0].url).toBe('https://app.2000nl.app/api/platform/v1/actions');
     expect(calls[0].init.headers.Authorization).toBe('Bearer token-1');
     expect(JSON.parse(calls[0].init.body).sourceContext.contractVersion).toBe('source-context-v2');
 });
@@ -257,7 +257,7 @@ test('disconnect revokes refresh token and clears local session', async () => {
     const result = await disconnect2000Nl({
         storage,
         fetchImpl: async (url, init) => {
-            expect(url).toBe('https://2000.dilum.io/api/connect/revoke');
+            expect(url).toBe('https://app.2000nl.app/api/connect/revoke');
             expect(JSON.parse(init.body)).toEqual({
                 client_id: 'pontix_chrome_dev',
                 refresh_token: 'refresh-1',
@@ -367,12 +367,12 @@ test('connected client command flow covers connect lookup action refresh and dis
 
     expect(calls.map((call) => call.url)).toEqual([
         expect.stringContaining('/connect/authorize'),
-        'https://2000.dilum.io/api/connect/token',
-        'https://2000.dilum.io/api/platform/v1/lookup',
-        'https://2000.dilum.io/api/platform/v1/actions',
-        'https://2000.dilum.io/api/connect/token',
-        'https://2000.dilum.io/api/platform/v1/lookup',
-        'https://2000.dilum.io/api/connect/revoke',
+        'https://app.2000nl.app/api/connect/token',
+        'https://app.2000nl.app/api/platform/v1/lookup',
+        'https://app.2000nl.app/api/platform/v1/actions',
+        'https://app.2000nl.app/api/connect/token',
+        'https://app.2000nl.app/api/platform/v1/lookup',
+        'https://app.2000nl.app/api/connect/revoke',
     ]);
     expect(storage.store.pontix2000nlConnectSession).toBeUndefined();
 });

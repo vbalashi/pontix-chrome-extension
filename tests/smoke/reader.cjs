@@ -15,7 +15,7 @@ const {
     phrase,
     draftDefinition,
 } = require('./connect-panel.cjs');
-const origin = 'https://2000.dilum.io';
+const origin = 'https://app.2000nl.app';
 async function run() {
     assert.ok(process.env.CHROME_BINARY, 'Set CHROME_BINARY to the Chrome for Testing executable');
     const build = path.resolve(process.env.READER_BUILD || '.build/reader');
@@ -38,7 +38,7 @@ async function run() {
                 '--ignore-certificate-errors',
                 '--host-resolver-rules=MAP api.mymemory.translated.net 127.0.0.1:' +
                     port +
-                    ', MAP 2000.dilum.io 127.0.0.1:' +
+                    ', MAP app.2000nl.app 127.0.0.1:' +
                     port +
                     ', MAP translate.googleapis.com 127.0.0.1:' +
                     port +

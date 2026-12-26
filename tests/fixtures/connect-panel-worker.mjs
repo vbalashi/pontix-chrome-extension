@@ -24,7 +24,7 @@ globalThis.chrome = {
         getRedirectURL: () => 'https://pontix.chromiumapp.org/',
         async launchWebAuthFlow({ url }) {
             const authorize = new URL(url);
-            assert.equal(authorize.origin, 'https://2000.dilum.io');
+            assert.equal(authorize.origin, 'https://app.2000nl.app');
             assert.equal(authorize.searchParams.get('client_id'), 'pontix_chrome');
             return this.getRedirectURL() + '?code=fixture&state=' + authorize.searchParams.get('state');
         },
@@ -48,7 +48,7 @@ globalThis.chrome = {
 let phraseReply = { status: 'pending', retryAfterMs: 2000 };
 globalThis.fetch = async (url, init) => {
     const { origin, pathname } = new URL(url);
-    assert.equal(origin, 'https://2000.dilum.io');
+    assert.equal(origin, 'https://app.2000nl.app');
     assert.equal(init.redirect, 'error');
     const body = JSON.parse(init.body);
     calls.push(pathname);

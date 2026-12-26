@@ -190,7 +190,7 @@ export function validateInternalMessage(message = {}, sender = {}, runtimeId = '
 export function shouldAttach2000NlBearer(url) {
     try {
         const parsed = new URL(url);
-        if (parsed.origin !== 'https://2000.dilum.io') return false;
+        if (parsed.origin !== 'https://app.2000nl.app') return false;
         return parsed.pathname.startsWith('/api/platform/v1/') ||
             parsed.pathname.startsWith('/api/connect/');
     } catch (_error) {

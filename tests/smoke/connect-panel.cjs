@@ -10,7 +10,7 @@ const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require('playwright-core');
 
-const origin = 'https://2000.dilum.io';
+const origin = 'https://app.2000nl.app';
 const article = 'http://pontix.test/';
 const word = 'boek';
 const phrase = 'een nieuw boek';
@@ -37,7 +37,7 @@ function fixtureServer(dir, reader=false) {
     const key = path.join(dir, 'key.pem');
     const cert = path.join(dir, 'cert.pem');
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
-        '-subj', '/CN=2000.dilum.io', '-keyout', key, '-out', cert], { stdio: 'ignore' });
+        '-subj', '/CN=app.2000nl.app', '-keyout', key, '-out', cert], { stdio: 'ignore' });
     const partnerCalls = [];
     const calls = { authorize: 0, approve: 0, exchange: 0, lookup: 0, translate: 0, revoke: 0, personal: 0, search: 0, draft: 0, saveDraft: 0 };
     const tokens = { access_token: randomUUID(), refresh_token: randomUUID() };
@@ -317,7 +317,7 @@ async function run() {
         ctx = await chromium.launchPersistentContext(profile, {
             executablePath: process.env.CHROME_BINARY, headless: true,
             args: ['--remote-debugging-port=0', '--no-proxy-server', '--ignore-certificate-errors',
-                '--host-resolver-rules=MAP 2000.dilum.io 127.0.0.1:' + port + ', MAP translate.googleapis.com 127.0.0.1:' + port + ', MAP api-free.deepl.com 127.0.0.1:' + port + ', MAP * ~NOTFOUND, EXCLUDE localhost',
+                '--host-resolver-rules=MAP app.2000nl.app 127.0.0.1:' + port + ', MAP translate.googleapis.com 127.0.0.1:' + port + ', MAP api-free.deepl.com 127.0.0.1:' + port + ', MAP * ~NOTFOUND, EXCLUDE localhost',
                 '--disable-extensions-except=' + build, '--load-extension=' + build],
         });
         const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');

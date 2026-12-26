@@ -30,6 +30,9 @@ test('Reader is independent of the legacy build, with the registered Chrome iden
     expect(chromeId(base.key)).toBe('ofmhmmhipihfilncknbacapjhdfhjnhn');
     expect(chromeId(manifest.key)).toBe('odbdniaogfjdkaalmomnjmlnpphhcnad');
     expect(manifest.name).toBe('Pontix Reader · Test');
+    expect(manifest.host_permissions).toContain('https://app.2000nl.app/*');
+    expect(manifest.content_security_policy.extension_pages).toContain('https://app.2000nl.app');
+    expect(JSON.stringify(manifest)).not.toContain('2000.dilum.io');
     const bundled = fs.readFileSync(path.join(build, 'platformClient.js'), 'utf8');
     expect(bundled).toContain("DEFAULT_2000NL_CLIENT_ID = 'pontix_chrome_reader_test'");
     expect(bundled).not.toContain("'pontix_chrome'");

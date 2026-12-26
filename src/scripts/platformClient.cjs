@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 
 const PONTIX_2000NL_SESSION_KEY = 'pontix2000nlConnectSession';
 const PONTIX_2000NL_PENDING_CONNECT_KEY = 'pontix2000nlPendingConnect';
-const DEFAULT_2000NL_BASE_URL = 'https://2000.dilum.io';
+const DEFAULT_2000NL_BASE_URL = 'https://app.2000nl.app';
 const DEFAULT_2000NL_CLIENT_ID = 'pontix_chrome';
 const PLATFORM_ACTIONS_PATH = '/api/platform/v1/actions';
 const PLATFORM_LOOKUP_PATH = '/api/platform/v1/lookup';

@@ -3,7 +3,7 @@ import { freezeActionEnvelope } from './sourceBinding.js';
 
 export const PONTIX_2000NL_SESSION_KEY = 'pontix2000nlConnectSession';
 export const PONTIX_2000NL_PENDING_CONNECT_KEY = 'pontix2000nlPendingConnect';
-export const DEFAULT_2000NL_BASE_URL = 'https://2000.dilum.io';
+export const DEFAULT_2000NL_BASE_URL = 'https://app.2000nl.app';
 export const DEFAULT_2000NL_CLIENT_ID = 'pontix_chrome';
 
 const PLATFORM_ACTIONS_PATH = '/api/platform/v1/actions';

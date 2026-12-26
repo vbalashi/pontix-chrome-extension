@@ -50,9 +50,13 @@ test('redaction hides secrets and selected text', () => {
 });
 
 test('2000nl bearer attachment is allowlisted', () => {
-    expect(shouldAttach2000NlBearer('https://2000.dilum.io/api/platform/v1/session')).toBe(true);
+    expect(shouldAttach2000NlBearer('https://app.2000nl.app/api/platform/v1/session')).toBe(true);
+    expect(shouldAttach2000NlBearer('https://app.2000nl.app/api/connect/token')).toBe(true);
+    expect(shouldAttach2000NlBearer('https://2000.dilum.io/api/platform/v1/session')).toBe(false);
+    expect(shouldAttach2000NlBearer('https://app.2000nl.app.example.org/api/connect/token')).toBe(false);
+    expect(shouldAttach2000NlBearer('http://app.2000nl.app/api/connect/token')).toBe(false);
     expect(shouldAttach2000NlBearer('https://audiofilms-api.dilum.io/api/platform/v1/session')).toBe(false);
-    expect(shouldAttach2000NlBearer('https://2000.dilum.io/anything')).toBe(false);
+    expect(shouldAttach2000NlBearer('https://app.2000nl.app/anything')).toBe(false);
 });
 
 const panel = { id: 'ext', url: 'chrome-extension://ext/html/sidebar.html' };
