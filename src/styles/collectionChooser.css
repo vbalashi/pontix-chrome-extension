@@ -1,0 +1,75 @@
+.collection-chooser {
+    min-width: 0;
+    margin-block-start: 8px;
+    color: var(--text-primary);
+    font: 500 13px/1.45 var(--ui-font);
+    overflow-wrap: anywhere;
+}
+
+.collection-chooser > div {
+    margin-top: 8px;
+    padding: 12px;
+    background: var(--bg-primary);
+    border-radius: 12px;
+}
+
+.collection-chooser fieldset {
+    min-inline-size: 0;
+    border: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+}
+
+.collection-chooser [role="status"]:not(:empty) {
+    margin-bottom: 6px;
+    color: var(--text-secondary);
+}
+
+.collection-chooser input,
+.collection-chooser select {
+    display: block;
+    margin-top: 4px;
+    width: 100%;
+    min-height: 40px;
+    padding: 6px 8px;
+    font: inherit;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-primary);
+    border-radius: 8px;
+    text-overflow: ellipsis;
+}
+
+.collection-chooser button,
+.collection-chooser a {
+    max-width: 100%;
+    min-height: 40px;
+    font: 600 13px/1.4 var(--ui-font);
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.collection-chooser a {
+    display: inline-flex;
+    align-items: center;
+    color: var(--accent-primary);
+}
+
+.collection-chooser .primary-button {
+    width: 100%;
+}
+
+.collection-chooser > .secondary-button {
+    width: 100%;
+}
+
+.collection-chooser .primary-button:enabled {
+    color: var(--on-accent);
+    background-color: var(--accent-primary);
+    border-color: var(--accent-primary);
+}
+
+.collection-chooser .primary-button:enabled:hover {
+    background-color: var(--accent-primary-hover);
+}
