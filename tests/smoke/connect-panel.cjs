@@ -50,7 +50,7 @@ function fixtureServer(dir, reader=false) {
     const expectedId = reader ? 'odbdniaogfjdkaalmomnjmlnpphhcnad' : 'ofmhmmhipihfilncknbacapjhdfhjnhn';
     const listName = reader ? 'Из Pontix · NL' : 'From Pontix · NL';
     const collections = { reads: 0, created: 0, added: 0 };
-    const fragmentId = randomUUID();
+    const fragmentId = randomUUID(), alternateEntryId=randomUUID();
     let fragmentCreated = false;
     const candidateId = 'gdc_fixture';
     let learning = false;
@@ -184,6 +184,22 @@ function fixtureServer(dir, reader=false) {
                 return;
             }
             assert.ok(req.headers.authorization === 'Bearer ' + tokens.access_token, 'same fixture access token');
+            if (reader && url.pathname === '/api/platform/v1/translation') {
+                assert.ok(process.env.READER_ACCESS_SMOKE);
+                assert.ok([entryId, alternateEntryId].includes(body.entryId));
+                if (body.targetLang === 'ru') {
+                    const reply = { entryId: body.entryId, targetLang: 'ru' };
+                    if (body.observeOnly) return json({ ...reply, status: 'not_available' });
+                    assert.equal(body.observeOnly, false);
+                    calls.senseRequests = (calls.senseRequests || 0) + 1;
+                    return json({ ...reply, status: 'ready', overlay: { headword: body.entryId === entryId ? 'книга' : 'бронь' } });
+                }
+                assert.equal(body.targetLang, 'en');
+                assert.equal(body.observeOnly, true);
+                return json({entryId:body.entryId,targetLang:'en',status:'ready',overlay:{
+                    headword:body.entryId===entryId?'book':'reservation',meanings:[{definition:'Translated sense'}],
+                }});
+            }
             if (url.pathname === '/api/platform/v1/lookup') {
                 calls.lookup++;
                 if (reader && body.query === 'een boek') {
@@ -214,6 +230,13 @@ function fixtureServer(dir, reader=false) {
                 else assert.equal(body.contextText, body.includeTranslations ? sentence : '');
                 assert.equal(body.languageCode, 'nl');
                 const content = { headword: word, summary: { definition }, meanings: [{ definition }], sections: [{ kind: 'meaning', text: definition }] };
+                if(reader && process.env.READER_ACCESS_SMOKE && body.includeTranslations) {
+                    return json({query:word,items:[alternateEntryId,entryId].map(id=>({
+                        entry:{id,languageCode:'nl',headword:word,content:{...content,summary:{definition,definitionTranslation:'Other account language'}}},
+                        dictionary:{name:'Example NL',kind:'curated'},translation:{status:'ready',targetLanguageCode:'de'},
+                        match:{queriedForm:word,relation:'exact'},availableActions:['add-to-list'],
+                    }))});
+                }
                 const capability = learning
                     ? { phase: 'learning', actions: ['review-card'], reviewResults: ['fail', 'success'] }
                     : { phase: 'not-started', actions: ['start-learning'] };

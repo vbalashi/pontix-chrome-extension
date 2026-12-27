@@ -1,11 +1,11 @@
 // Display only selections belonging to this panel's active tab and document.
-async function observePanelSelections(browser, display) {
+async function observePanelSelections(browser, display, probe) {
     const { id: windowId } = await browser.windows.getCurrent();
     let tabId;
     let generation = 0;
     let navigatedAt = 0;
 
-    async function consume() {
+    async function consume(checkPage = false, restore = false) {
         if (!Number.isInteger(tabId)) return;
         const requestGeneration = generation;
         const response = await browser.runtime.sendMessage({
@@ -14,24 +14,26 @@ async function observePanelSelections(browser, display) {
         if (requestGeneration !== generation || !response?.success) return;
         const snapshot = response.selection;
         if (snapshot?.tabId === tabId && snapshot.createdAt >= navigatedAt) display(snapshot);
+        else if (checkPage && probe) probe(tabId, restore, () => requestGeneration === generation);
     }
 
-    function checkSelection() {
-        consume().catch(() => console.error('Could not load the current selection'));
+    function checkSelection(checkPage, restore) {
+        consume(checkPage, restore).catch(() => console.error('Could not load the current selection'));
     }
 
-    function activate(id) {
+    function activate(id, restore = false) {
         generation++;
         tabId = id;
         navigatedAt = 0;
         display({});
-        checkSelection();
+        checkSelection(true, restore);
     }
 
     browser.tabs.onActivated.addListener(event => {
         if (event.windowId === windowId) activate(event.tabId);
     });
     browser.tabs.onUpdated.addListener((id, change) => {
+        if (probe && id === tabId && change.status === 'complete') checkSelection(true, false);
         if (id === tabId && (change.status === 'loading' || change.url)) {
             generation++;
             navigatedAt = Date.now();
@@ -43,5 +45,5 @@ async function observePanelSelections(browser, display) {
     });
 
     const [active] = await browser.tabs.query({ active: true, windowId });
-    if (generation === 0 && active) activate(active.id);
+    if (generation === 0 && active) activate(active.id, true);
 }

@@ -29,7 +29,7 @@ test('Reader is independent of the legacy build, with the registered Chrome iden
             .replace(/./g, (c) => String.fromCharCode(97 + parseInt(c, 16)));
     expect(chromeId(base.key)).toBe('ofmhmmhipihfilncknbacapjhdfhjnhn');
     expect(chromeId(manifest.key)).toBe('odbdniaogfjdkaalmomnjmlnpphhcnad');
-    expect(manifest.name).toBe('Pontix Reader · Test');
+    expect(manifest.name).toBe('Pontix · ' + manifest.version);
     expect(manifest.host_permissions).toContain('https://app.2000nl.app/*');
     expect(manifest.content_security_policy.extension_pages).toContain('https://app.2000nl.app');
     expect(JSON.stringify(manifest)).not.toContain('2000.dilum.io');
@@ -73,6 +73,7 @@ test.each([
     'sender',
     'provider',
     'phrase',
+    'senses',
     'access',
     'concurrency',
     'conflicts',

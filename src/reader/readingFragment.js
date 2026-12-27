@@ -189,7 +189,7 @@ export function offerPersonalMeaning({
             });
             if (!current()) return;
             host.inert = false;
-            if (reply.success) return onSaved(reply.result);
+            if (reply.success) return onSaved({ ...reply.result, languageCode });
             const reason = {
                 existing_entry: 'Нашлось готовое значение. Откройте сохранение ещё раз.',
                 stale_selection: 'Выделите фрагмент ещё раз.',
@@ -224,6 +224,12 @@ export function offerPersonalMeaning({
         };
         host.append(source);
     }
-    host.append(el('small', label), meaning, destination, save);
+    host.append(
+        el('strong', 'Новая запись в моём словаре', 'collect-title'),
+        el('small', label),
+        meaning,
+        destination,
+        save,
+    );
     update();
 }

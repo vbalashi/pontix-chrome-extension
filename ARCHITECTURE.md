@@ -161,6 +161,10 @@ Chrome storage namespace in the same profile. See the
   top-frame command gate is unchanged. Saving rechecks that document and
   uses private text-document provenance without a book URL. Site grants
   for book frames and ordinary pages are separate.
+- `readingConnection.js` probes the active top frame when no selection snapshot
+  is available. The response carries readiness only. A trusted panel opening
+  may restore an existing selection through the standard capture pipeline.
+  Reloads require a click and another check of the active tab.
 - `readingControls.js` owns theme selection, favorite languages and explicit
   paste preview. The header reads the clipboard only on a user click. The
   panel persists language codes and theme locally, never clipboard content.
@@ -177,7 +181,12 @@ Chrome storage namespace in the same profile. See the
   trigger plain fallback. Only reader-v1 deployments guarantee the new 30-day
   cache policy. The open panel retains only the current selection and its views.
   `readingLibrary.js` projects local addition receipts and offers existing
-  meanings only after explicit intent. `readingFragment.js` handles panel text
+  meanings only after explicit intent. The first target controls dictionary
+  labels. A summary can contain an article's built-in translation, even when
+  account metadata requests another language. The worker projects tagged
+  translations and checks cached definitions by entry ID and target. New
+  translations require a separate click. Context matches only affect order.
+  `readingFragment.js` handles panel text
   ranges. Selecting text makes no requests. The explicit save preview uses
   dictionary lookup and the current page binding as a freshness guard. It
   never asserts that a reconstructed expression has a literal page offset.

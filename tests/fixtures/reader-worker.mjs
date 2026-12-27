@@ -179,6 +179,92 @@ switch (scenario) {
         assert.equal(isValid({ ...translate, provider: 'other' }), false);
         break;
     }
+    case 'senses': {
+        const input = {
+            version: 1,
+            action: 'meaningTranslation',
+            ownerId,
+            entryId,
+            target: 'ru',
+            observeOnly: true,
+        };
+        assert.ok(isValid(input));
+        for (const patch of [
+            { observeOnly: undefined },
+            { entryId: 'bogus' },
+            { target: 'en-US' },
+            { text: 'test' },
+            { languageCode: 'nl' },
+        ])
+            assert.equal(isValid({ ...input, ...patch }), false);
+        const lookup = {
+            version: 1,
+            action: 'readingLookup',
+            ownerId,
+            languageCode: 'nl',
+            text: 'huis',
+            context: 'Het huis.',
+            target: 'ru',
+        };
+        assert.ok(isValid(lookup));
+        assert.equal(isValid({ ...lookup, target: '!' }), false);
+        const lookupItems = await runReaderCommand(
+            {
+                ...params,
+                fetchImpl: async () =>
+                    response({
+                        items: [
+                            {
+                                entry: {
+                                    id: entryId,
+                                    languageCode: 'nl',
+                                    headword: 'huis',
+                                    content: {
+                                        meanings: [
+                                            { translations: { en: ['house'], ru: ['дом', 'здание'] } },
+                                        ],
+                                        summary: { definition: 'woning', definitionTranslation: 'house' },
+                                    },
+                                },
+                                translation: { status: 'not_available', targetLanguageCode: 'ru' },
+                                match: { relation: 'exact' },
+                                availableActions: ['add-to-list'],
+                            },
+                        ],
+                    }),
+            },
+            lookup,
+        );
+        const [item] = lookupItems.result.items;
+        assert.equal(item.definitionLanguage, 'en');
+        assert.equal(item.accountLanguage, 'ru');
+        assert.equal(item.translationLanguage, '');
+        assert.equal(item.nativeTranslation, 'дом; здание');
+        let calls = 0;
+        const fetchImpl = async (url, init) => {
+            calls++;
+            assert.equal(url, 'https://app.2000nl.app/api/platform/v1/translation');
+            assert.deepEqual(JSON.parse(init.body), { entryId, targetLang: 'ru', observeOnly: true });
+            return response({
+                entryId,
+                targetLang: calls === 1 ? 'de' : 'ru',
+                status: 'ready',
+                overlay: { headword: 'дом', meanings: [{ definition: 'жилище' }], raw: 'ignored' },
+            });
+        };
+        assert.equal(
+            (await runReaderCommand({ ...params, fetchImpl }, { ...input, ownerId: randomUUID() })).success,
+            false,
+        );
+        assert.equal(calls, 0);
+        assert.equal((await runReaderCommand({ ...params, fetchImpl }, input)).error, 'wrong_translation');
+        assert.deepEqual((await runReaderCommand({ ...params, fetchImpl }, input)).result, {
+            status: 'ready',
+            label: 'дом',
+            description: 'жилище',
+        });
+        break;
+    }
     case 'access': {
         const { validCalibreSelection, receiveCalibreSelection } = await import(
             pathToFileURL(path.join(build, 'calibreSelection.js'))
@@ -279,7 +365,7 @@ switch (scenario) {
             { ...guest, target: 'auto' },
             { ...platform, ownerId: '' },
             { ...platform, context: 'a'.repeat(4001) },
-            { ...lookup, target },
+            { ...lookup, target: 'auto' },
         ])
             assert.ok(!isValid(m));
         let sent = 0;

@@ -95,7 +95,7 @@ export async function pasteText(page, translate) {
         'primary',
         'translate-paste',
     );
-    let edited = false;
+    let generation = 0;
     function update() {
         const text = area.value.trim();
         const tooLong = text.length > 2000 || text.split(/\s+/).length > 25;
@@ -103,19 +103,27 @@ export async function pasteText(page, translate) {
         run.disabled = !text || tooLong;
     }
     area.oninput = () => {
-        edited = true;
+        generation++;
         update();
     };
     page.append(area, error, run);
     update();
-    area.focus();
-    try {
-        const text = await navigator.clipboard.readText();
-        if (!edited && area.isConnected && text) {
-            area.value = text.trim();
+    area.retryPaste = async () => {
+        const attempt = ++generation;
+        area.focus();
+        try {
+            const text = (await navigator.clipboard.readText()).trim();
+            if (generation !== attempt || !area.isConnected) return;
+            if (!text) {
+                error.textContent = 'В буфере обмена нет текста.';
+                return;
+            }
+            area.value = text;
             update();
+        } catch {
+            if (generation === attempt && area.isConnected)
+                error.textContent = 'Не удалось прочитать буфер. Вставьте текст в поле вручную.';
         }
-    } catch {
-        /* The focused field also accepts the browser's normal Paste command. */
-    }
+    };
+    return area.retryPaste();
 }

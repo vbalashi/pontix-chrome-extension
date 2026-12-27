@@ -42,10 +42,10 @@ const urls = hosts.map((h) => 'https://' + h);
 const manifest = {
     ...base,
     key: identity.key,
-    name: identity.name,
+    name: identity.name + ' · ' + identity.version,
     version: identity.version,
-    version_name: identity.version + ' · Reader Preview 6',
-    description: 'Переводы в контексте, личные заметки и коллекции 2000nl. Тестовая сборка.',
+    version_name: identity.version,
+    description: 'Переводы в контексте, личные заметки и коллекции 2000nl.',
     minimum_chrome_version: '119',
     permissions: ['activeTab', 'identity', 'storage', 'sidePanel', 'contextMenus'],
     host_permissions: urls.map((u) => u + '/*'),
@@ -96,6 +96,7 @@ for (const f of [
     'reader.js',
     'readingAccess.js',
     'readingLibrary.js',
+    'readingConnection.js',
     'readingFragment.js',
     'readingHome.js',
     'readingControls.js',
@@ -110,4 +111,11 @@ for (const f of [
 ])
     copy('src/reader/' + f, 'html/' + f);
 copy('src/reader/icons', 'icons');
-console.log('Reader test build:', out);
+const sidebarPath = path.join(out, 'html/sidebar.html');
+fs.writeFileSync(
+    sidebarPath,
+    fs
+        .readFileSync(sidebarPath, 'utf8')
+        .replace('<title>Pontix</title>', '<title>' + manifest.name + '</title>'),
+);
+console.log('Pontix build:', out);

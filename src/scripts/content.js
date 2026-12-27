@@ -164,6 +164,17 @@ if (window.translatorExtensionLoaded) {
         if (chrome && chrome.runtime && chrome.runtime.onMessage) {
             chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 try {
+                    if (request.action === 'pontixReaderReady' && globalThis.PontixFrames) {
+                        if (sender.id !== chrome.runtime.id || sender.tab ||
+                            sender.url !== chrome.runtime.getURL('html/sidebar.html')) return false;
+                        sendResponse({ ready: true });
+                        if (request.restore === true && !isMouseDown && !window.getSelection()?.isCollapsed) {
+                            lastSelection = null;
+                            lastProcessedTime = 0;
+                            processSelection();
+                        }
+                        return false;
+                    }
                     if (request.action === 'readerDocument' && globalThis.PontixFrames) {
                         if (sender.id !== chrome.runtime.id || sender.tab ||
                             (sender.url && sender.url !== chrome.runtime.getURL('background.js'))) return false;

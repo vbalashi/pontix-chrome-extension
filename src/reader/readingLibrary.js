@@ -107,6 +107,8 @@ export async function chooseMeaning({
     selection,
     ownerId,
     languageCode,
+    target,
+    hints,
     reader,
     host,
     current,
@@ -118,6 +120,7 @@ export async function chooseMeaning({
     const matches = await reader('readingLookup', {
         ownerId,
         languageCode,
+        target,
         text: query,
         context: selection.sentence || selection.selectedText,
     });
@@ -148,49 +151,167 @@ export async function chooseMeaning({
             onSaved,
         });
     }
-    host.replaceChildren(
-        el(
-            'p',
-            candidates.length
-                ? 'Какое значение сохранить в 2000nl?'
-                : 'В словаре пока нет подходящего значения.',
-            'muted',
-        ),
-    );
-    for (const item of candidates) {
-        const choice = button(
-            item.headword,
-            async () => {
-                host.inert = true;
-                const result = await reader('add', {
-                    ownerId,
-                    languageCode: item.languageCode,
-                    headword: item.headword,
-                    entryId: item.entryId,
-                    learn: false,
-                    sourceBinding: selection.sourceBinding,
-                });
-                if (!current()) return;
-                host.inert = false;
-                if (result.success) {
-                    onSaved(result.result);
-                    return;
-                }
-                host.querySelector('.error')?.remove();
-                host.append(
-                    el(
-                        'p',
-                        result.error === 'stale_selection'
-                            ? 'Выделите фрагмент ещё раз.'
-                            : 'Сохранение не подтверждено. Проверьте свои слова перед повтором.',
-                        'error',
-                    ),
-                );
-            },
-            'reading-choice',
-        );
-        const meaning = item.definitionTranslation || item.headwordTranslation || item.definition;
-        if (meaning) choice.append(el('span', meaning));
-        host.append(choice);
+    if (!candidates.length) {
+        host.replaceChildren(el('p', 'Это значение нельзя добавить в коллекцию.', 'muted'));
+        return;
     }
+    const rows = candidates.map((item) => ({
+        item,
+        label: (item.translationLanguage === target && item.headwordTranslation) || item.nativeTranslation,
+        description:
+            item.languageCode === target
+                ? item.definition
+                : item.definitionLanguage === target
+                  ? item.definitionTranslation
+                  : '',
+    }));
+    async function localize(row, observeOnly) {
+        if (!current()) return;
+        const args = { ownerId, entryId: row.item.entryId, target, observeOnly };
+        for (let i = 0; i < 5 && current(); i++) {
+            const reply = await reader('meaningTranslation', args);
+            if (!reply?.success || !current()) return;
+            if (reply.result.status === 'ready') {
+                row.label = reply.result.label;
+                row.description = reply.result.description;
+                return;
+            }
+            if (observeOnly || reply.result.status !== 'pending') return;
+            args.observeOnly = true;
+            await new Promise((done) => setTimeout(done, 1500));
+        }
+    }
+    const missing = () =>
+        rows.filter((r) => !r.label && !r.description && r.item.languageCode !== target && r.item.definition);
+    await Promise.all(missing().map((row) => localize(row, true)));
+    if (!current()) return;
+    const normalize = (s) =>
+        s
+            ?.normalize('NFC')
+            .trim()
+            .toLowerCase()
+            .replace(/[.,;:!?]+$/u, '');
+    function show() {
+        const matches = rows.filter(({ item, label }) => {
+            const same = (term, lang) => term && lang && normalize(term) === normalize(hints[lang]);
+            return same(label, target) || same(item.headwordTranslation, item.translationLanguage);
+        });
+        const best = matches.length === 1 && rows.length > 1 ? matches[0] : null;
+        const codes = new Set(rows.map((r) => r.item.languageCode));
+        const title =
+            codes.size === 1
+                ? 'Добавить в «Из Pontix · ' + rows[0].item.languageCode.toUpperCase() + '»'
+                : 'Выберите значение и язык';
+        host.replaceChildren(el('strong', title, 'collect-title'));
+        const rest = el('details', '', 'other-meanings');
+        rest.append(el('summary', 'Другие значения (' + (rows.length - 1) + ')'));
+        function choice({ item, label, description }, container) {
+            const contextLabel = item === best?.item && !label && !description ? hints[target] : '';
+            const name =
+                label || description || contextLabel || item.definition || item.example || item.headword;
+            const control = button(
+                '',
+                async () => {
+                    if (!current() || host.inert) return;
+                    host.inert = true;
+                    const result = await reader('add', {
+                        ownerId,
+                        languageCode: item.languageCode,
+                        headword: item.headword,
+                        entryId: item.entryId,
+                        learn: false,
+                        sourceBinding: selection.sourceBinding,
+                    });
+                    if (!current()) return;
+                    host.inert = false;
+                    if (result.success) return onSaved({ ...result.result, languageCode: item.languageCode });
+                    host.querySelector('.error')?.remove();
+                    host.append(
+                        el(
+                            'p',
+                            result.error === 'stale_selection'
+                                ? 'Выделите фрагмент ещё раз.'
+                                : 'Не удалось подтвердить сохранение. Проверьте коллекцию перед повтором.',
+                            'error',
+                        ),
+                    );
+                },
+                'reading-choice',
+            );
+            const source = item.personal ? 'Мой словарь' : item.dictionaryName || 'Словарь 2000nl';
+            const title = el('span', name, 'sense-name');
+            const more = contextLabel
+                ? item.definition
+                : label && description && normalize(description) !== normalize(label)
+                  ? description
+                  : '';
+            const meta = [
+                item.headword.toLowerCase() !== query.toLowerCase() ? item.headword : '',
+                source,
+                codes.size > 1 ? item.languageCode.toUpperCase() : '',
+            ]
+                .filter(Boolean)
+                .join(' · ');
+            control.append(title);
+            if (more) control.append(el('span', more, 'sense-description'));
+            control.append(el('span', meta, 'sense-source'));
+            control.setAttribute(
+                'aria-label',
+                'Добавить в «Из Pontix · ' + item.languageCode.toUpperCase() + '» — ' + name + ' · ' + meta,
+            );
+            container.append(control);
+        }
+        if (best) {
+            choice(best, host);
+            for (const row of rows) if (row !== best) choice(row, rest);
+            host.append(rest);
+        } else for (const row of rows) choice(row, host);
+        const about = el('details', '', 'other-meanings meaning-origin');
+        about.append(
+            el('summary', 'Откуда эти значения?'),
+            el(
+                'p',
+                'Это готовые статьи из доступных вам словарей 2000nl. Нажмите на нужное значение, чтобы добавить его в свою коллекцию. Копии статьи не будет.',
+            ),
+        );
+        const language = (code) => languages[code]?.toLowerCase() || code.toUpperCase();
+        const account = candidates.find((item) => item.accountLanguage)?.accountLanguage;
+        const summaryLanguages = [
+            ...new Set(
+                candidates
+                    .filter((item) => item.definitionTranslation && item.definitionLanguage)
+                    .map((item) => item.definitionLanguage),
+            ),
+        ];
+        if (account) about.append(el('p', 'Язык перевода словаря в 2000nl — ' + language(account) + '.'));
+        if (summaryLanguages.length)
+            about.append(
+                el(
+                    'p',
+                    'Язык переведённых определений в статьях — ' +
+                        summaryLanguages.map(language).join(', ') +
+                        '.',
+                ),
+            );
+        host.append(about);
+        const absent = missing();
+        if (absent.length) {
+            const translate = button(
+                'Перевести значения · ' + target.toUpperCase(),
+                async () => {
+                    if (!current()) return;
+                    translate.disabled = true;
+                    translate.textContent = 'Переводим…';
+                    await Promise.all(absent.map((row) => localize(row, false)));
+                    if (!current()) return;
+                    show();
+                    if (missing().length) host.append(el('p', 'Часть переводов пока недоступна.', 'muted'));
+                },
+                'muted',
+                'translate-meanings',
+            );
+            host.querySelector('.collect-title').after(translate);
+        }
+    }
+    show();
 }

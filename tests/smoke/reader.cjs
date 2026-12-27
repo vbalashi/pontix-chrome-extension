@@ -292,6 +292,36 @@ async function run() {
             await panel.evaluate(
                 `Object.defineProperty(navigator,'clipboard',{value:{readText:async()=>{throw Error('denied')}}, configurable:true});true`,
             );
+            assert.equal(await panel.evaluate("!!document.querySelector('#refresh-page')"), false);
+            await panel.evaluate(`void (async()=>{
+                const {checkReaderPage}=await import(chrome.runtime.getURL('html/readingConnection.js'));
+                const host=document.createElement('div');
+                host.innerHTML='<button id="empty-paste"></button>';
+                let active=true, reloads=0, probes=0;
+                const tabs={
+                    get:async()=>({active,status:'complete',url:'https://example.test'}),
+                    sendMessage:async()=>{probes++;throw Error('disconnected')},
+                    reload:async()=>{reloads++},
+                };
+                await checkReaderPage({tabs},123,true,()=>true,host);
+                if(probes!==2 || reloads!==0 || !host.querySelector('#empty-paste')) return false;
+                const refresh=host.querySelector('#refresh-page');
+                refresh.click(); await new Promise(resolve=>setTimeout(resolve,0));
+                active=false;
+                refresh.click(); await new Promise(resolve=>setTimeout(resolve,0));
+                return reloads===1;
+            })().then(ok=>window.connectionProbePassed=ok)`);
+            await until('stale tab notice and guarded reload', () =>
+                panel.evaluate('window.connectionProbePassed === true'),
+            );
+
+            await click('empty-paste');
+            assert.ok(await panel.evaluate("document.body.innerText.includes('вручную')"));
+            await panel.evaluate("navigator.clipboard.readText=async()=>'second copy'");
+            await click('paste-text');
+            assert.ok(await panel.evaluate("document.querySelector('textarea').value==='second copy'"));
+            await click('home');
+            await panel.evaluate("navigator.clipboard.readText=async()=>{throw Error('denied')}");
             await click('empty-paste');
             assert.ok(
                 await panel.evaluate(
@@ -463,7 +493,42 @@ async function run() {
             assert.equal(fixture.calls.translate, 8);
             assert.equal(fixture.calls.lookup, 1);
             assert.equal(fixture.collections.added, 0);
+            const switchFirst = async () => {
+                await click('profiles');
+                await clickSelector('.reading-language button:not([hidden])');
+                await click('profiles');
+            };
+            await switchFirst();
             await click('save-meaning');
+            await until('explicit request for missing Russian senses', () =>
+                panel.evaluate("document.querySelector('#translate-meanings')?.textContent.includes('RU')"),
+            );
+            assert.ok(
+                await panel.evaluate(
+                    `!document.querySelector('#dictionary').textContent.includes('Other account language')`,
+                ),
+            );
+            assert.equal(fixture.calls.senseRequests, undefined);
+            await click('translate-meanings');
+            await until('translated Russian definition', () =>
+                panel.evaluate(
+                    "document.querySelector('.reading-choice .sense-name')?.textContent==='книга'",
+                ),
+            );
+            assert.equal(fixture.calls.senseRequests, 2);
+            assert.equal(fixture.collections.added, 0);
+            await switchFirst();
+            await click('save-meaning');
+            await until('contextual collection choice', () =>
+                panel.evaluate("document.querySelector('.reading-choice .sense-name')?.textContent==='book'"),
+            );
+            assert.ok(
+                await panel.evaluate(`document.querySelector('.source-language').textContent==='Нидерландский' &&
+                document.querySelector('.collect-title').textContent.includes('Из Pontix · NL') &&
+                document.querySelector('.sense-source').textContent==='Example NL' &&
+                !!document.querySelector('.other-meanings:not([open]) .reading-choice') &&
+                !document.body.innerText.includes('Other account language')`),
+            );
             await clickSelector('.reading-choice');
             await until('one explicit save', () => fixture.collections.added === 1);
             await click('sentence-toggle');

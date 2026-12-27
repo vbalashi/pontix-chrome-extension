@@ -1,3 +1,4 @@
+import { checkReaderPage } from './readingConnection.js';
 import { icon, themePicker, editLanguages, pasteText } from './readingControls.js';
 import { button, el, languages } from './readerSettings.js';
 import { watchFragments, fragmentSource, offerPersonalMeaning } from './readingFragment.js';
@@ -52,6 +53,15 @@ export async function startReading({ command, reader, session, open, home, state
         details = $('dictionary');
     const controls = el('div', '', 'reading-controls');
     $('selection').before(controls);
+    const originLabel = el('small', '', 'source-language');
+    $('selection').after(originLabel);
+    function showSource(code) {
+        const known = code && code !== 'auto';
+        const label = known ? languages[code] || code.toUpperCase() : 'Язык не определён';
+        originLabel.textContent = label;
+        originLabel.title = known ? 'Язык оригинала · ' + code.toUpperCase() : label;
+        $('selection').lang = known ? code : '';
+    }
     panel.after(actions);
     panel.setAttribute('aria-live', 'polite');
     const menu = el('div', '', 'reading-menu');
@@ -108,12 +118,18 @@ export async function startReading({ command, reader, session, open, home, state
                 targets = check.checked ? [...targets, code] : targets.filter((c) => c !== code);
                 refresh();
                 persist();
-                if (permitted && !$('reading').hidden) renderTranslations();
+                if (permitted && !$('reading').hidden) {
+                    details.replaceChildren();
+                    renderTranslations();
+                }
             };
             const first = el('small', 'Первым');
             const move = button('↑', () => {
                 targets = [code, ...targets.filter((c) => c !== code)];
-                if (permitted && !$('reading').hidden) renderTranslations();
+                if (permitted && !$('reading').hidden) {
+                    details.replaceChildren();
+                    renderTranslations();
+                }
                 check.focus({ preventScroll: true });
                 refresh();
                 persist();
@@ -156,7 +172,7 @@ export async function startReading({ command, reader, session, open, home, state
     }
     function paste() {
         close();
-        if ($('translate-paste')) return $('sheet').querySelector('textarea').focus();
+        if ($('translate-paste')) return $('sheet').querySelector('textarea').retryPaste();
         pasteText(open('Вставить текст'), (text) => {
             pendingSave = false;
             resetViews();
@@ -321,6 +337,11 @@ export async function startReading({ command, reader, session, open, home, state
             );
             return;
         }
+        originLabel.textContent = '';
+        detected = selectionLanguage(selection, (text) => chrome.i18n.detectLanguage(text));
+        detected.then((code) => {
+            if (rev === revision) showSource(aligned?.source || code);
+        });
         $('selection').textContent = text;
         $('selection').classList.toggle('long', text.length > 55);
         if (busy) return;
@@ -453,6 +474,7 @@ export async function startReading({ command, reader, session, open, home, state
             if (term !== selection.selectedText) details.prepend(el('strong', term));
         }
         const current = () => rev === revision && slot.isConnected && account() === id;
+        if (!fragment) slot.append(el('small', 'Ищем в словарях 2000nl…'));
         const known = source || aligned?.source || (await detected);
         if (!current()) return;
         const languageCode = fragment ? await fragmentSource(fragment, selection, known) : known || 'auto';
@@ -469,6 +491,17 @@ export async function startReading({ command, reader, session, open, home, state
             ownerId: id,
             reader,
             languageCode,
+            target: targets[0],
+            hints: fragment
+                ? {}
+                : Object.fromEntries(
+                      targets.map((code) => [
+                          code,
+                          panel
+                              .querySelector('[data-target="' + code + '"] .translated')
+                              ?.textContent?.trim(),
+                      ]),
+                  ),
             current,
             onMissing: (args) =>
                 offerPersonalMeaning({
@@ -479,6 +512,9 @@ export async function startReading({ command, reader, session, open, home, state
                 slot.replaceChildren(
                     el('p', result.already ? 'Это значение уже в 2000nl.' : 'Сохранено в 2000nl.', 'muted'),
                 );
+                const savedCode = result.languageCode || languageCode;
+                if (savedCode && savedCode !== 'auto')
+                    slot.append(el('small', 'Из Pontix · ' + savedCode.toUpperCase()));
                 if (result.recentFailed) slot.append(el('p', 'Браузер не смог запомнить дату сохранения.'));
                 else
                     slot.append(
@@ -499,6 +535,7 @@ export async function startReading({ command, reader, session, open, home, state
                 }
             },
         });
+        if (!fragment && current()) slot.scrollIntoView({ block: 'nearest' });
     }
     let detected;
     function expired(reply) {
@@ -592,6 +629,7 @@ export async function startReading({ command, reader, session, open, home, state
             },
             onView: (term, source, id) => {
                 child = id;
+                showSource(source);
                 $('selection').classList.toggle('long', term.length > 55);
                 if (!input.sourceBinding || (expanded && id === undefined)) return;
                 actions.append(button('Сохранить', () => choose(term, source), 'primary', 'save-meaning'));
@@ -608,7 +646,6 @@ export async function startReading({ command, reader, session, open, home, state
         if (account() && !plainMode) return alignedView(account(), saveAfter);
         if (panel.dataset.revision !== String(revision)) {
             panel.dataset.revision = String(revision);
-            detected = selectionLanguage(selection, (text) => chrome.i18n.detectLanguage(text));
             if (account()) {
                 plainWords(selection);
                 if (selection.sourceBinding && !expanded) {
@@ -724,12 +761,20 @@ export async function startReading({ command, reader, session, open, home, state
         display();
     });
     summary();
-    await observePanelSelections(chrome, (s) => {
-        resetViews();
-        selection = s;
-        pendingSave = false;
-        if (s.explicitExcerpt || (s.selectedText && !busy)) home();
-        display();
-        if (!$('reading').hidden) document.querySelector('main').scrollTop = 0;
-    });
+    await observePanelSelections(
+        chrome,
+        (s) => {
+            resetViews();
+            selection = s;
+            pendingSave = false;
+            if (s.explicitExcerpt || (s.selectedText && !busy)) home();
+            display();
+            if (!$('reading').hidden) document.querySelector('main').scrollTop = 0;
+        },
+        (tabId, restore, current) => {
+            const rev = revision;
+            if (!selection.selectedText)
+                checkReaderPage(chrome, tabId, restore, () => current() && rev === revision, $('empty'));
+        },
+    );
 }

@@ -18,7 +18,8 @@ const lang = (s) => typeof s === 'string' && /^[a-z]{2,3}$/.test(s);
 const allowed = {
     basicTranslation: ['text', 'target'],
     accountTranslation: ['text', 'target', 'context', 'ownerId'],
-    readingLookup: ['text', 'context', 'ownerId'],
+    readingLookup: ['text', 'context', 'ownerId', 'target'],
+    meaningTranslation: ['ownerId', 'entryId', 'target', 'observeOnly'],
     accountPhrase: ['ownerId', 'text', 'targets', 'context', 'start'],
     phrase: ['text', 'targets', 'context', 'start'],
     recent: ['ownerId', 'entryId'],
@@ -43,6 +44,15 @@ export function validReaderMessage(m, sender, id) {
         return false;
     const fields = ['version', 'action', 'languageCode', ...allowed[m.action]];
     if (Object.keys(m).some((k) => !fields.includes(k))) return false;
+    if (m.action === 'meaningTranslation')
+        return Boolean(
+            m.languageCode === undefined &&
+                bounded(m.ownerId, 128) &&
+                validUuid(m.entryId) &&
+                lang(m.target) &&
+                typeof m.observeOnly === 'boolean',
+        );
+    if (m.action === 'readingLookup' && m.target !== undefined && !lang(m.target)) return false;
     if (['basicTranslation', 'accountTranslation', 'readingLookup'].includes(m.action)) {
         if (!(lang(m.languageCode) || m.languageCode === 'auto') || !bounded(m.text, 2000)) return false;
         if (m.action !== 'readingLookup' && !lang(m.target)) return false;
@@ -367,11 +377,33 @@ export async function runReaderCommand(params, m) {
             targetLanguageCode: m.target,
             contextText: m.context,
         });
+    if (m.action === 'meaningTranslation') {
+        // Dictionary translation is keyed by existing entry ID and target.
+        // No book excerpt, surrounding text, or generated definition here.
+        const reply = await postPlatformQuery(
+            { ...params, expectedUserId: m.ownerId },
+            '/api/platform/v1/translation',
+            { entryId: m.entryId, targetLang: m.target, observeOnly: m.observeOnly },
+            'meaning_translation_failed',
+        );
+        if (!reply.success) return reply;
+        const { entryId, targetLang, status, overlay } = reply.result;
+        if (entryId !== m.entryId || targetLang !== m.target) return fail('wrong_translation');
+        if (status === 'pending') return { success: true, result: { status } };
+        if (status !== 'ready') return fail('translation_unavailable');
+        const text = (s) => (bounded(s, 2000) ? s.trim() : '');
+        const label = text(overlay?.entryTranslation?.primaryText) || text(overlay?.headword);
+        const description = text(overlay?.meanings?.[0]?.definition);
+        return label || description
+            ? { success: true, result: { status, label, description } }
+            : fail('translation_unavailable');
+    }
     if (m.action === 'readingLookup') {
         const request = {
             ...params,
             expectedUserId: m.ownerId,
             query: m.text,
+            readingTarget: m.target,
             contextText: m.context,
             languageCode: m.languageCode === 'auto' ? undefined : m.languageCode,
         };

@@ -290,6 +290,28 @@ export async function performPlatformLookup(params = {}) {
     }, 'platform_lookup_failed');
 }
 
+// The platform may use the first built-in article translation in the
+// summary when no account translation is ready. It has no target tag.
+function readingMeaning(item, target) {
+    const content = item.entry.content || {};
+    const metadata = item.translation || content.translation;
+    const code = value => typeof value === 'string' ? value.toLowerCase().split(/[-_]/)[0] : '';
+    const accountLanguage = code(metadata?.targetLanguageCode);
+    const translationLanguage = metadata?.status === 'ready' ? accountLanguage : '';
+    const translations = Object.entries(content.meanings?.[0]?.translations || {}).map(([key, value]) => [
+        code(key), (Array.isArray(value) ? value : [value]).filter(v => typeof v === 'string').join('; '),
+    ]);
+    const summary = content.summary || {};
+    const builtIn = translations.find(([, value]) => value && value === summary.definitionTranslation);
+    return {
+        personal: item.dictionary?.kind === 'user' && item.availableActions?.includes('update-user-entry') === true,
+        accountLanguage, translationLanguage,
+        definitionLanguage: builtIn?.[0] || translationLanguage,
+        nativeTranslation: translations.find(([language]) => language === target)?.[1] || '',
+        example: typeof summary.example === 'string' ? summary.example : '',
+    };
+}
+
 export async function lookupPanelDictionary(params) {
     const response = await performPlatformLookup({ ...params, includeUserState: true, includeAccount: true });
     if (!response.success) return response;
@@ -320,6 +342,7 @@ export async function lookupPanelDictionary(params) {
                             .filter(list => list?.kind === 'user' && validUuid(list.id))
                             .map(list => list.id) : [],
                     }),
+                    ...(params.readingTarget && readingMeaning(item, params.readingTarget)),
                     ...(text(dictionary?.name) && { dictionaryName: dictionary.name }),
                     headword: entry.headword, partOfSpeech: text(entry.partOfSpeech),
                     definition: text(entry.content?.summary?.definition),

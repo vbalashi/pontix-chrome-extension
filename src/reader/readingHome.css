@@ -138,8 +138,7 @@
 .reading-menu small {
     font-size: 12px;
 }
-.reading-home .reading-entry,
-.reading-home .reading-choice {
+.reading-home .reading-entry {
     display: block;
     width: 100%;
     margin-top: 8px;
@@ -148,7 +147,6 @@
     border-radius: 0;
     font: 500 20px/1.3 var(--serif);
 }
-.reading-home .reading-choice span,
 .reading-home #sheet .reading-entry p {
     display: block;
     font:
@@ -384,4 +382,71 @@
 }
 .reading-home #confirm-meaning {
     margin-top: 10px;
+}
+.source-language {
+    display: block;
+    min-height: 18px;
+    margin-top: 4px;
+    font:
+        400 12px/1.5 Inter,
+        system-ui,
+        sans-serif;
+    color: var(--muted);
+}
+.collect-title {
+    display: block;
+    font-size: 14px;
+    font-weight: 550;
+    margin: 0 0 8px;
+}
+.reading-choice {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 24px;
+    padding: 11px 3px;
+    border-radius: 7px;
+    gap: 4px 10px;
+}
+.reading-choice span {
+    display: block;
+    grid-column: 1;
+    font:
+        400 13px/1.4 Inter,
+        system-ui,
+        sans-serif;
+}
+.reading-choice .sense-name {
+    font-size: 15px;
+    font-weight: 500;
+}
+.reading-choice .sense-source {
+    color: var(--muted);
+    font-size: 12px;
+}
+.reading-choice::after {
+    content: '+';
+    grid-column: 2;
+    grid-row: 1;
+    text-align: center;
+    color: var(--muted);
+    font:
+        400 19px/1.1 Inter,
+        system-ui,
+        sans-serif;
+}
+.other-meanings summary {
+    cursor: pointer;
+    font-size: 13px;
+    padding: 9px 3px;
+}
+#empty #refresh-page {
+    margin: 10px 12px 0 0;
+}
+
+.meaning-origin {
+    font-size: 13px;
+    color: var(--muted);
+}
+.meaning-origin p {
+    margin: 3px 3px 9px;
 }
