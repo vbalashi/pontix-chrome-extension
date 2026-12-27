@@ -15,7 +15,7 @@ export const languages = {
     ja: 'Японский',
 };
 export const providers = {
-    platform: '2000NL',
+    platform: '2000nl',
     memory: 'MyMemory',
     google: 'Google',
     deepl: 'DeepL',
@@ -229,7 +229,7 @@ export function screens(api) {
             field('Оформление', theme),
             button('Профили и переводчики  ›', profiles, 'option'),
             el('hr'),
-            el('h3', '2000NL'),
+            el('h3', '2000nl'),
             el(
                 'p',
                 session.connected
@@ -238,7 +238,7 @@ export function screens(api) {
                 'muted',
             ),
             button(
-                session.connected ? 'Отключить 2000NL' : 'Войти в 2000NL',
+                session.connected ? 'Отключить 2000nl' : 'Войти в 2000nl',
                 api.auth,
                 'soft',
                 'connect-session',
@@ -252,7 +252,7 @@ export function screens(api) {
             el('h3', 'Автоматический разбор'),
             el(
                 'p',
-                'Только для выбранного сайта и текущего профиля. Выделение уходит его переводчикам. 2000NL получает запрос к словарю, если вы вошли. 2000NL, OpenAI и DeepL получают также предложение.',
+                'Только для выбранного сайта и текущего профиля. Выделение уходит его переводчикам. 2000nl получает запрос к словарю, если вы вошли. 2000nl, OpenAI и DeepL получают также предложение.',
                 'muted',
             ),
         );

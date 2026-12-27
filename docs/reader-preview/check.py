@@ -76,14 +76,24 @@ def exercise(browser, path):
         assert translated() == ["их", "their"]
         button("К фразе").click()
 
+    auto_switch = frame.get_by_role("switch", name="Автоперевод")
+    assert auto_switch.get_attribute("aria-checked") == "false"
+    assert "30 дней" not in loc("#px-read").inner_text()
+    button("Как работает перевод").click()
+    assert "30 дней" in loc("#px-read").inner_text()
+    button("Как работает перевод").click()
+    capture("review-ready")
+    word(0, 4).click()
     assert not translated()
-    assert "Google" in loc("#px-read").inner_text()
-    button("Переводить при выделении").click()
-    assert len(translated()) == 2 and not loc("#px-answer .token").count()
-    capture("guest")
-    button("С пояснением").click()
-    assert button("Попробовать с 2000NL").is_visible()
-    button("Переводить при выделении").click()
+    capture("review-manual")
+    button("Всё предложение").click()
+    assert len(translated()) == 2
+    button("К выделению").click()
+    assert not translated()
+    button("Перевести").click()
+    assert_result("кофе")
+    auto_switch.click()
+    select(1, 6, 13)
     assert translated() == [
         "но их адрес вам знать незачем",
         "but you need not know their address",
@@ -95,11 +105,12 @@ def exercise(browser, path):
     probe_hun()
     capture("fragment")
     button("Всё предложение").click()
-    assert loc("#px-detail .sense").count() == 2
+    assert len(translated()) == 2
+    assert loc("#px-lines .on").count() == 14
+    capture("context")
+    button("К выделению").click()
     assert translated() == ["но их адрес нужно…", "but … need … their address"]
     assert loc("#px-lines .on").count() == 4
-    capture("context")
-    button("Всё предложение").click()
     select(1, 7, 8)
     assert translated() == ["их адрес", "their address"]
     loc(".translated-word").last.hover()
@@ -120,7 +131,8 @@ def exercise(browser, path):
     button("К фразе").click()
     assert_result("кофейный брокер")
     button("Всё предложение").click()
-    assert loc("#px-detail .sense").count() == 2
+    assert len(translated()) == 2
+    button("К выделению").click()
     word(0, 2).click()
     button("Сохранить").click()
     word(1, 3).click()
@@ -164,7 +176,7 @@ def exercise(browser, path):
     button("К чтению").click()
     word(0, 2).click()
     assert button("Сохранено").is_visible()
-    button("Вся фраза").click()
+    select(0, 2, 4)
     assert_result("кофейный брокер")
     word(2, 2).click()
     loc("#px-lang").click()
@@ -177,11 +189,10 @@ def exercise(browser, path):
     loc('[value="own"]').uncheck()
     loc("#px-lang").click()
     assert_result("с")
-    loc("#px-menu").click()
-    button("Остановить автоперевод").click()
+    auto_switch.click()
     word(2, 2).click()
     assert not translated()
-    button("Переводить при выделении").click()
+    auto_switch.click()
     assert_result("с")
     for s in loc("article [data-word]").all():
         s.click()
@@ -242,12 +253,17 @@ def exercise(browser, path):
     }""")
     assert coverage == {"count": 203, "fails": []}, coverage
     loc("#px-menu").click()
-    button("Выйти из 2000NL").click()
+    button("Выйти из 2000nl").click()
     button("Выйти").click()
     assert not translated()
-    button("Перевести один раз").click()
+    assert auto_switch.get_attribute("aria-checked") == "false"
+    button("Как работает перевод").click()
+    assert "Google" in loc("#px-read").inner_text()
+    button("Как работает перевод").click()
+    button("Перевести").click()
+    assert len(translated()) == 5 and not loc("#px-answer .token").count()
     button("Сохранить").click()
-    assert button("Попробовать с 2000NL").is_visible()
+    assert button("Попробовать с 2000nl").is_visible()
     button("К чтению").click()
     word(2, 2).click()
     assert not translated()

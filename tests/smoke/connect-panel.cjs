@@ -15,6 +15,7 @@ const article = 'http://pontix.test/';
 const word = 'boek';
 const phrase = 'een nieuw boek';
 const sentence = 'Zij leest een nieuw boek.';
+const longSentence = 'De lezer heeft vandaag in de bibliotheek een heel interessant verhaal gevonden en hij wil het graag nog een keer lezen als hij er morgen weer is.';
 const definition = 'Een verzameling bladzijden.';
 const translation = 'a new book';
 const literal = 'one new book';
@@ -281,14 +282,22 @@ function fixtureServer(dir, reader=false) {
             if (url.pathname === '/api/platform/v1/text-translation') {
                 calls.translate++;
                 if(reader&&process.env.READER_ACCESS_SMOKE){
-                    assert.ok(body.text===word && body.contextText===sentence);
+                    if (body.text === longSentence) {
+                        assert.equal(body.contextText, longSentence);
+                        assert.equal(body.format, undefined);
+                        assert.ok(['ru', 'en'].includes(body.targetLanguageCode));
+                        return json({ status: 'ready', translatedText: 'long ' + body.targetLanguageCode });
+                    }
+                    assert.ok([word, sentence].includes(body.text) && body.contextText===sentence);
+                    const whole = body.text === sentence;
+                    const count = whole ? 5 : 1;
                     assert.deepEqual(body.targets, ['en', 'ru']);
                     assert.equal(body.format, 'reader-v1');
-                    assert.equal(body.start, sentence.indexOf(word));
+                    assert.equal(body.start, whole ? 0 : sentence.indexOf(word));
                     return json({format: body.format, source: 'nl', status: 'ready',
                         translations: body.targets.map(target => ({
-                            target, segments: [{ text: 'server fixture', ids: [0] }],
-                            glosses: ['word'], note: 'context fixture',
+                            target, segments: [{ text: whole ? (target === 'ru' ? 'Она читает новую книгу.' : 'She is reading a new book.') : (target === 'ru' ? 'книга' : 'book'), ids: [0] }],
+                            glosses: Array(count).fill('word'), note: 'context fixture',
                         })),
                     });
                 }
@@ -495,5 +504,5 @@ async function run() {
     }
 }
 
-module.exports={target,until,fixtureServer,word,article,sentence,definition,phrase,draftDefinition};
+module.exports={longSentence,target,until,fixtureServer,word,article,sentence,definition,phrase,draftDefinition};
 if(require.main===module)run().catch(error => { console.error(error.message); process.exitCode = 1; });

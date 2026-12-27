@@ -96,13 +96,13 @@ export function dictionary(api) {
         const current = () => seq === revision && alive();
         const retry = () => lookup(query, language, options);
         const title = el('div', '', 'title');
-        title.append(el('span', 'Словарь 2000NL  ·  ' + language.toUpperCase(), 'tag'));
+        title.append(el('span', 'Словарь 2000nl  ·  ' + language.toUpperCase(), 'tag'));
         if (options.child) title.append(button('К выделению', api.restore, 'muted'));
         root.replaceChildren(title);
         if (!session.connected) {
             root.append(
                 el('p', 'Войдите, чтобы проверить значение и сохранить его в коллекцию.', 'muted'),
-                button('Войти в 2000NL', login, 'soft', 'connect-sign-in'),
+                button('Войти в 2000nl', login, 'soft', 'connect-sign-in'),
             );
             return;
         }
@@ -155,7 +155,7 @@ export function dictionary(api) {
                 if (reply.success) {
                     toast(
                         reply.result.recentFailed
-                            ? 'Сохранено в 2000NL. Не удалось обновить «Недавние».'
+                            ? 'Сохранено в 2000nl. Не удалось обновить «Недавние».'
                             : reply.result.already && !fields.learn
                               ? 'Значение уже в коллекции.'
                               : label,
@@ -339,7 +339,7 @@ export function dictionary(api) {
             );
             draftArea.append(
                 preview,
-                el('p', '2000NL получит выделение и предложение. Действуют лимиты вашего аккаунта.', 'muted'),
+                el('p', '2000nl получит выделение и предложение. Действуют лимиты вашего аккаунта.', 'muted'),
             );
             work.append(draftArea);
             const box = el('div', '', 'controls');

@@ -11,6 +11,7 @@ const {
     word,
     article,
     sentence,
+    longSentence,
     definition,
     phrase,
     draftDefinition,
@@ -127,7 +128,12 @@ async function run() {
         await ctx.route(article, (route) =>
             route.fulfill({
                 contentType: 'text/html',
-                body: '<html lang="nl"><p>Hij kocht een nieuw boek. ' + sentence + '</p></html>',
+                body:
+                    '<html lang="nl"><p>Hij kocht een nieuw boek. ' +
+                    sentence +
+                    ' ' +
+                    longSentence +
+                    '</p></html>',
             }),
         );
         await web.goto(article);
@@ -229,6 +235,14 @@ async function run() {
             assert.deepEqual(detected, ['nl', 'en', 'de', 'nl']);
             await select(phrase);
             assert.equal(fixture.calls.personal, 0);
+            assert.ok(
+                await panel.evaluate(
+                    "document.getElementById('run').innerText==='Перевести' && !document.body.innerText.includes('Google')",
+                ),
+            );
+            await clickSelector('.info-button');
+            assert.ok(await panel.evaluate("document.body.innerText.includes('Google')"));
+            await clickSelector('.info-button');
             await click('follow-site');
             await until('two guest translations', () =>
                 panel.evaluate("document.querySelectorAll('.translated').length===2"),
@@ -250,8 +264,12 @@ async function run() {
             assert.equal(fixture.calls.translate, 0);
             await select(word);
             await until('guest choice applies only to this site', () => fixture.calls.personal === 4);
-            await click('settings');
-            await click('stop-auto');
+            await click('follow-site');
+            assert.ok(
+                await panel.evaluate(
+                    "document.getElementById('follow-site').getAttribute('aria-checked')==='false'",
+                ),
+            );
             await select(phrase);
             await until('stopping restores the one-off choice', () =>
                 panel.evaluate("!!document.querySelector('#run')"),
@@ -296,6 +314,21 @@ async function run() {
         if (process.env.READER_ACCESS_SMOKE) {
             await select(word);
             assert.equal(fixture.calls.translate, 0);
+            await select('bibliotheek');
+            await click('sentence-toggle');
+            await until('long sentence via plain translation', () =>
+                panel.evaluate(
+                    "Array.from(document.querySelectorAll('.translated'), node => node.innerText).join(',') === 'long en,long ru'",
+                ),
+            );
+            await click('sentence-toggle');
+            assert.ok(
+                await panel.evaluate(
+                    "!!document.querySelector('#run') && !document.querySelector('.translated')",
+                ),
+            );
+            assert.equal(fixture.calls.translate, 2);
+            await select(word);
             await click('run');
             await until('account translation and notes', () =>
                 panel.evaluate(
@@ -303,7 +336,26 @@ async function run() {
                 ),
             );
             assert.equal(fixture.calls.personal, 6);
-            assert.equal(fixture.calls.translate, 1);
+            assert.equal(fixture.calls.translate, 3);
+            await click('sentence-toggle');
+            await until('whole sentence in both languages', () =>
+                panel.evaluate(
+                    "document.querySelectorAll('.translated').length === 2 && document.getElementById('selection').textContent===" +
+                        JSON.stringify(sentence),
+                ),
+            );
+            await click('sentence-toggle');
+            await until('selection restored', () =>
+                panel.evaluate(
+                    "document.querySelectorAll('.translated').length === 2 && document.getElementById('selection').textContent===" +
+                        JSON.stringify(word),
+                ),
+            );
+            await click('sentence-toggle');
+            await click('sentence-toggle');
+            await click('follow-site');
+            await click('follow-site');
+            assert.equal(fixture.calls.translate, 4);
             assert.equal(fixture.calls.lookup, 0);
             assert.equal(fixture.collections.added, 0);
             await click('save-meaning');
@@ -322,6 +374,7 @@ async function run() {
                 ),
             );
             assert.equal(fixture.calls.personal, 6);
+            fixture.check();
             console.log(
                 'PASS guest, temporary site access, stop, login, server translation, comments, explicit save, saved list',
             );

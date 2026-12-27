@@ -11,7 +11,7 @@
     width: 34px;
 }
 .reading-home main {
-    padding: 25px 22px;
+    padding: 10px 22px 25px;
 }
 .reading-home h1 {
     font-size: 30px;
@@ -29,14 +29,15 @@
     padding-bottom: 20px;
 }
 .reading-home .translated {
-    font:
-        500 17px/1.35 Inter,
-        system-ui,
-        sans-serif;
+    font: 400 22px/1.35 var(--serif);
+    font-synthesis: none;
 }
-.reading-home .translation:first-of-type .translated {
-    font-size: 21px;
-    font-weight: 600;
+.reading-home .translated:is(:lang(ru), :lang(uk)) {
+    font-family: Spectral, var(--serif);
+}
+.reading-home .translation .tag {
+    font-weight: 550;
+    font-size: 11px;
 }
 .reading-home .translation p {
     margin: 9px 0 0;
@@ -136,23 +137,6 @@
     font-size: 14px;
 }
 
-.reading-home .auto-read {
-    display: block;
-    text-align: left;
-    border-top: 1px solid var(--rule);
-    padding: 15px 0 8px;
-    border-radius: 0;
-    width: 100%;
-    font-size: 14px;
-}
-.reading-home .auto-read small {
-    display: block;
-    font:
-        400 13px/1.45 Inter,
-        system-ui,
-        sans-serif;
-    margin-top: 4px;
-}
 .reading-home .translated .aligned-word {
     font: inherit;
     white-space: pre-wrap;
@@ -170,22 +154,105 @@
     padding: 7px 13px;
     line-height: 1.38;
 }
-.reading-home .translation:not(:first-of-type) .translated {
-    font-weight: 450;
-}
 .reading-home #selection,
 .reading-home #selection button.word {
     font-weight: 430;
 }
-.reading-home .translation:first-of-type .translated {
-    font-weight: 570;
+.reading-home #selection.long {
+    font-size: 25px;
+    line-height: 1.32;
+}
+.reading-controls {
+    position: relative;
+    display: flex;
+    justify-content: flex-end;
+    gap: 5px;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+}
+.reading-controls button {
+    font:
+        450 12px/1.4 Inter,
+        system-ui,
+        sans-serif;
+    min-height: 32px;
+    color: var(--muted);
+    padding: 5px 0;
+}
+.reading-controls #sentence-toggle {
+    margin-right: auto;
+}
+.reading-controls .auto-read {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+.reading-controls .auto-read::after {
+    content: '';
+    width: 28px;
+    height: 16px;
+    border-radius: 12px;
+    background:
+        radial-gradient(circle at 8px center, var(--bg) 5px, transparent 6px),
+        color-mix(in srgb, var(--muted) 51%, var(--bg));
+}
+.reading-controls .auto-read[aria-checked='true']::after {
+    background: radial-gradient(circle at 20px center, var(--bg) 5px, transparent 6px), var(--muted);
+}
+.reading-controls .info-button {
+    width: 22px;
+    font-size: 0;
+    text-align: center;
+}
+.reading-controls .info-button::after {
+    content: 'i';
+    display: inline-block;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+    width: 13px;
+    font:
+        500 10px/13px Inter,
+        sans-serif;
+    text-align: center;
+}
+.reading-info {
+    position: absolute;
+    z-index: 2;
+    top: 100%;
+    right: 0;
+    width: min(295px, 100%);
+    padding: 12px 15px;
+    background: var(--bg);
+    color: var(--muted);
+    box-shadow: 0 6px 26px #0002;
+    border: 1px solid var(--rule);
+    border-radius: 12px;
+    font-size: 13px;
+}
+.reading-info p {
+    margin: 0;
+}
+.reading-info p + p {
+    margin-top: 8px;
+}
+@media (max-width: 339px) {
+    .reading-home main {
+        padding-inline: 15px;
+    }
+}
+@media (max-width: 350px) {
+    .reading-home .translated {
+        font-size: 20px;
+    }
 }
 
-.reading-home .auto-arrow {
-    float: right;
-    margin-right: 5px;
-    font-size: 17px;
-}
-.reading-home .auto-read:hover {
-    background: var(--soft);
+@media (max-width: 310px) {
+    .reading-controls,
+    .reading-controls .auto-read {
+        gap: 4px;
+    }
+    .reading-controls button:not(.info-button) {
+        font-size: 11px;
+    }
 }

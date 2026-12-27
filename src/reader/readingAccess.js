@@ -94,3 +94,13 @@ async function poll(reader, action, args, current) {
         );
     }
 }
+
+// A sentence is a new, explicit translation scope, never a new page selection.
+export function sentenceSelection(selection) {
+    const text = selection.sentence?.trim();
+    if (!text || text.length > 2000 || !text.includes(selection.selectedText)) return null;
+    const words = (value) => value.match(/[\p{L}\p{M}\p{N}]+(?:['’\-][\p{L}\p{M}\p{N}]+)*/gu) || [];
+    const count = words(text).length;
+    if (count <= words(selection.selectedText).length) return null;
+    return { ...selection, selectedText: text, sentence: text, plainOnly: count > 25 };
+}

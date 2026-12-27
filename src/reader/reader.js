@@ -38,7 +38,7 @@ function header() {
     $('profiles').querySelector('span').textContent =
         profile().name + (labels.length ? ' · ' + labels.join(', ') : '');
     $('profiles').title = 'Профили и переводчики';
-    $('account').textContent = session.connected ? '2000NL ✓' : 'Войти в 2000NL';
+    $('account').textContent = session.connected ? '2000nl ✓' : 'Войти в 2000nl';
     $('recent').hidden = !session.connected;
     $('account').disabled = authPending;
     $('account').title = session.connected ? 'Подключение и настройки' : 'Подключить словарь';
@@ -100,7 +100,7 @@ function explain(r) {
         session.connected = false;
         session.user = null;
         header();
-        return 'Войдите в 2000NL заново.';
+        return 'Войдите в 2000nl заново.';
     }
     const errors = {
         existing_entry: 'Такая статья или словоформа уже есть. Выберите значение ниже.',
@@ -118,13 +118,13 @@ function explain(r) {
         created_not_collected: 'Статья создана. Проверьте её и добавьте в коллекцию отдельно.',
         personal_meaning_allowance_exhausted: 'Лимит личного словаря исчерпан.',
         generated_entry_provider_not_configured:
-            'Генерация в 2000NL недоступна. Можно написать статью вручную.',
+            'Генерация в 2000nl недоступна. Можно написать статью вручную.',
         busy: 'Уже выполняется сохранение. Дождитесь ответа.',
         invalid_command: 'Не удалось подтвердить данные. Выделите слово ещё раз.',
         network: 'Нет подтверждения от сервиса. Проверьте соединение и результат перед повтором.',
         timeout: 'Ответ задержался. Перед повтором проверьте словарь.',
         refresh_entry: 'Данные изменились. Проверьте состояние статьи.',
-        translation_disabled: 'Включите переводы в вашем аккаунте 2000NL.',
+        translation_disabled: 'Включите переводы в вашем аккаунте 2000nl.',
     };
     return (
         errors[r.error] ||
@@ -215,7 +215,7 @@ function grant() {
         }
     }
     if (session.connected && !useAlignment())
-        page.append(el('p', 'Словарь 2000NL — выделение и предложение.', 'muted'));
+        page.append(el('p', 'Словарь 2000nl — выделение и предложение.', 'muted'));
     page.append(
         el(
             'p',
@@ -245,7 +245,7 @@ async function auth() {
     revision++;
     header();
     home();
-    toast(leaving ? 'Отключаем…' : 'Подтвердите доступ в окне 2000NL.');
+    toast(leaving ? 'Отключаем…' : 'Подтвердите доступ в окне 2000nl.');
     dict?.clear();
     const res = await command(leaving ? 'disconnect2000nl' : 'connect2000nl');
     const status = await command('get2000nlSession');
@@ -260,7 +260,7 @@ async function auth() {
                 : 'Вход не завершён. Используйте профиль Chrome с тестовой сборкой и подтвердите доступ.',
             true,
         );
-    else toast(session.connected ? 'Словарь подключён.' : '2000NL отключён.');
+    else toast(session.connected ? 'Словарь подключён.' : '2000nl отключён.');
 }
 const views = screens({ state, session, open, home, persist, toast, auth, grant, enabled, origin, update });
 function lang() {
@@ -352,7 +352,7 @@ async function translation(host, provider, target, rev, question) {
     let r;
     if (provider === 'platform') {
         if (!session.connected) {
-            host.replaceChildren(button('Войти для перевода 2000NL', auth, 'muted'));
+            host.replaceChildren(button('Войти для перевода 2000nl', auth, 'muted'));
             return;
         }
         for (let i = 0; i < 5; i++) {
@@ -547,7 +547,7 @@ function update() {
         if (!session.connected)
             $('empty').append(
                 el('hr'),
-                button('Войти в 2000NL', auth, 'primary', 'connect-sign-in'),
+                button('Войти в 2000nl', auth, 'primary', 'connect-sign-in'),
                 el('p', 'Для словаря и сохранения в личные коллекции.', 'muted'),
             );
         return;
@@ -572,7 +572,7 @@ function update() {
     const about = el(
         'small',
         [...new Set(profile().services.map(([, p]) => providers[p]))].join(' · ') +
-            (session.connected && profile().services.length ? ' · словарь 2000NL' : ''),
+            (session.connected && profile().services.length ? ' · словарь 2000nl' : ''),
     );
     if (about.textContent) tools.append(about);
     if (snapshot.explicitExcerpt)

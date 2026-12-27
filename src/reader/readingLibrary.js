@@ -9,7 +9,7 @@ export async function showLibrary({ open, reader, ownerId }) {
     const page = open('Мои слова и фразы');
     const intro = el(
         'p',
-        'Слова хранятся в 2000NL. Здесь видны недавние сохранения из этого браузера.',
+        'Слова хранятся в 2000nl. Здесь видны недавние сохранения из этого браузера.',
         'muted',
     );
     const list = el('div', '', 'reading-list');
@@ -128,7 +128,7 @@ export async function chooseMeaning({ selection, ownerId, languageCode, reader, 
         el(
             'p',
             candidates.length
-                ? 'Какое значение сохранить в 2000NL?'
+                ? 'Какое значение сохранить в 2000nl?'
                 : 'В словаре пока нет подходящего значения.',
             'muted',
         ),

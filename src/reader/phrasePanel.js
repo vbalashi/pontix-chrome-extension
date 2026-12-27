@@ -126,7 +126,7 @@ export function renderPhrase({
                 },
                 'soft',
             );
-            host.append(save, el('small', 'Для поиска 2000NL получит выделение и предложение.'));
+            host.append(save, el('small', 'Для поиска 2000nl получит выделение и предложение.'));
         }
         if (onView) onView(term, source, id);
         if (!onView && !child && context !== text) {

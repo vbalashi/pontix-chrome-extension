@@ -36,6 +36,41 @@
   </div>
 </div>
 <style>
+@font-face {
+    font-family: PxInter;
+    src: url(../../src/reader/fonts/inter-latin-variable.woff2);
+    font-weight: 100 900;
+}
+@font-face {
+    font-family: PxInter;
+    src: url(../../src/reader/fonts/inter-cyrillic-variable.woff2);
+    font-weight: 100 900;
+    unicode-range: U+0400-052F;
+}
+@font-face {
+    font-family: PxReader;
+    src: url(../../src/reader/fonts/newsreader-latin-variable.woff2);
+    font-weight: 200 800;
+    unicode-range: U+0000-024F, U+1E00-1EFF;
+}
+@font-face {
+    font-family: PxInter;
+    src: url(../../src/reader/fonts/inter-latin-ext-variable.woff2);
+    font-weight: 100 900;
+    unicode-range: U+0100-024F, U+1E00-1EFF;
+}
+@font-face {
+    font-family: PxSpectral;
+    src: url(../../src/reader/fonts/spectral-cyrillic-400-normal.woff2);
+    size-adjust: 98%;
+    unicode-range: U+0301, U+0400-04FF;
+}
+@font-face {
+    font-family: PxSpectral;
+    src: url(../../src/reader/fonts/spectral-latin-400-normal.woff2);
+    size-adjust: 98%;
+    unicode-range: U+0000-00FF, U+2000-206F;
+}
   #px-reading {
     container-type: inline-size;
     --paper: light-dark(#f8f6f0, #222221);
@@ -46,8 +81,8 @@
     --wash: light-dark(#f1f2ef, #2a2c2b);
     --selected: light-dark(#dce9df, #365046);
     --pon: light-dark(#007354, #78dab7);
-    --body: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
-    --book: 'Iowan Old Style', Georgia, 'Times New Roman', serif;
+    --body: PxInter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+    --book: PxReader, PxSpectral, 'Iowan Old Style', Georgia, 'Times New Roman', serif;
     font: 15px/1.45 var(--body);
     color: var(--ink);
     text-align: left;
@@ -258,7 +293,7 @@
     padding-left: 0;
   }
   #px-reading h2 {
-    font: 400 32px/1.15 var(--book);
+    font: 430 30px/1.21 var(--book);
     letter-spacing: -0.025em;
     min-height: 44px;
   }
@@ -299,18 +334,18 @@
     min-width: 22px;
   }
   #px-reading .meaning {
-    font: 500 17px/1.42 var(--body);
+    font: 400 22px/1.35 var(--book);
+    font-synthesis: none;
   }
   #px-reading .lead {
     min-height: 136px;
   }
-  #px-reading .lead .meaning {
-    font: 600 21px/1.27 var(--body);
-    letter-spacing: -0.02em;
+  #px-reading .meaning:is(:lang(ru), :lang(uk)) {
+    font-family: PxSpectral, var(--book);
   }
   #px-reading .sense {
     margin-top: 8px;
-    font: 400 15px/1.5 var(--body);
+    font: 400 14px/1.5 var(--body);
     color: var(--second);
   }
   #px-reading #px-actions {
@@ -330,13 +365,12 @@
     border-radius: 10px;
   }
   #px-reading .action.solid {
-    background: var(--ink);
-    color: var(--panel);
+    background: color-mix(in srgb, var(--second) 14%, var(--panel));
+    color: var(--ink);
     border-color: transparent;
   }
   #px-reading .action.solid:hover {
-    background: var(--ink);
-    opacity: 0.88;
+    background: color-mix(in srgb, var(--second) 23%, var(--panel));
   }
   #px-reading .action svg {
     width: 16px;
@@ -546,6 +580,12 @@
     #px-reading .lead {
       min-height: 156px;
     }
+    #px-reading .result:not(.lead) {
+      min-height: 90px;
+    }
+    #px-reading .meaning {
+      font-size: 20px;
+    }
     #px-reading #px-actions .action {
       font-size: 13px;
     }
@@ -604,23 +644,8 @@
     text-decoration-thickness: 1px;
     text-decoration-color: var(--pon);
   }
-  #px-reading .sentence-block {
-    border-left: 2px solid var(--rule);
-    padding: 0 0 0 13px;
-  }
-  #px-reading .sentence-block p {
-    margin: 8px 0;
-    font-size: 15px;
-  }
-  #px-reading .sentence-block .label {
-    margin-right: 9px;
-  }
-  #px-reading .sentence-block mark {
-    background: var(--selected);
-    color: inherit;
-  }
   #px-reading h2.long {
-    font-size: 27px;
+    font-size: 25px;
     line-height: 1.32;
   }
   #px-reading .result .meaning .translated-word {
@@ -665,32 +690,61 @@
     font-weight: 500;
     margin: 20px 0 7px;
   }
-  #px-reading .follow {
+  #px-reading #px-back {
+    position: relative;
+    min-height: 54px;
+    height: auto;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 0;
+  }
+  #px-reading #px-back button {
+    font: 450 12px/1.4 var(--body);
+    padding: 5px 0;
+  }
+  #px-reading #px-back .scope {
+    margin-right: auto;
+  }
+  #px-reading #px-back .mode::after {
+    content: '';
+    width: 28px;
+    height: 16px;
+    border-radius: 12px;
+    background: radial-gradient(circle at 8px center, var(--panel) 5px, transparent 6px), color-mix(in srgb, var(--second) 51%, var(--panel));
+  }
+  #px-reading #px-back .mode[aria-checked='true']::after {
+    background: radial-gradient(circle at 20px center, var(--panel) 5px, transparent 6px), var(--second);
+  }
+  #px-reading #px-back .info {
+    width: 21px;
+  }
+  #px-reading .info span {
     display: block;
-    width: 100%;
-    border-top: 1px solid var(--rule);
-    padding: 16px 0 0;
-    font: 500 15px/1.45 var(--body);
-    text-align: left;
-    margin-top: 18px;
+    font: 500 10px/13px var(--body);
+    width: 15px;
+    border-radius: 50%;
+    border: 1px solid currentColor;
   }
-  #px-reading .follow small {
-    display: block;
-    margin-top: 4px;
-    font: 400 14px/1.45 var(--body);
+  #px-reading .policy {
+    position: absolute;
+    z-index: 2;
+    top: 90%;
+    right: 0;
+    width: min(295px,100%);
+    padding: 12px 15px;
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    border-radius: 12px;
+    font: 400 13px/1.5 var(--body);
     color: var(--second);
+    box-shadow: 0 6px 26px #0002;
   }
-  #px-reading .handoff + button {
-    margin-top: 16px;
+  #px-reading .policy p+p {
+    margin-top: 8px;
   }
-  #px-reading .handoff {
-    color: var(--second);
-    font-size: 15px;
-    margin-top: 12px;
-  }
-  #px-reading #px-detail .login {
-    margin-left: 14px;
-    font-size: 14px;
+  #px-reading #px-page .action {
+    margin-top: 14px;
   }
   #px-reading #px-detail > .quiet {
     margin-right: 8px;
@@ -700,6 +754,18 @@
   }
   #px-reading .guest .lead {
     min-height: 84px;
+  }
+  @container (max-width: 315px) {
+    #px-reading #px-back {
+      gap: 4px;
+    }
+    #px-reading #px-back button {
+      font-size: 11px;
+      gap: 4px;
+    }
+    #px-reading aside {
+      --pad: 14px;
+    }
   }
 </style>
 <script>
@@ -1334,7 +1400,7 @@
       targets = ['ru', 'en'],
       saved = new Map(),
       sessionGrant = false,
-      connected = false,
+      connected = true,
       ready = false;
     const libraryName = 'Мои слова и фразы';
     const today = (d = new Date()) =>
@@ -1392,8 +1458,8 @@
       $('popup').replaceChildren();
       menu = '';
     }
-    function read(next) {
-      ready = !!(
+    function read(next, translated) {
+      ready = translated ?? !!(
         (next === focus && ready) ||
         next.fromList ||
         next.chosen ||
@@ -1752,7 +1818,7 @@
       const h = el('h2'),
         list = parts(focus.text);
       let at = 0;
-      if (focus.text.length > 23) h.classList.add('long');
+      if (focus.text.length > 55) h.classList.add('long');
       if (!connected || !ready || list.length < 2 || focus.hits) h.textContent = focus.text;
       else {
         for (const [j, m] of list.entries()) {
@@ -1779,29 +1845,15 @@
     function answer() {
       dismiss();
       header();
+      controls();
       if (!ready && !focus.hits) {
         active = null;
-        $('back').replaceChildren();
         $('answer').replaceChildren(heading());
         $('actions').hidden = true;
         $('detail').replaceChildren();
-        consent($('detail'), false);
+        $('detail').append(btn('Перевести', () => read(focus, true), 'action solid'));
         return;
       }
-      const parent = focus.parent;
-      $('back').replaceChildren();
-      if (parent) $('back').append(btn('К фразе', () => read(parent), 'quiet', 'back'));
-      else if (
-        focus.line <= 1 &&
-        focus.a === focus.b &&
-        focus.a >= 2 + focus.line &&
-        focus.a <= 4 + focus.line
-      ) {
-        const phrase = fromLine(focus.line, 2 + focus.line, 4 + focus.line);
-        $('back').append(btn('Вся фраза', () => read(phrase), 'quiet', 'back'));
-      } else if (focus.line === 1 && focus.a === focus.b && focus.a >= 6) {
-        $('back').append(btn('Вся фраза', () => read(fromLine(1, 6, 13)), 'quiet', 'back'));
-      } else if (focus.fromList) $('back').append(btn('К сохранённым', () => listPage(), 'quiet', 'back'));
       const slice = slices.get([focus.line, focus.a, focus.b].join('/'));
       const results = slice
         ? [slice]
@@ -1914,24 +1966,13 @@
         kept ? 'done' : 'bookmark',
       );
       $('actions').replaceChildren(b);
-      if (focus.line != null && (focus.a !== 0 || focus.b !== spans[focus.line].length - 1)) {
-        const q = btn(
-          'Всё предложение',
-          () => {
-            detail = detail === 'context' ? '' : 'context';
-            actions();
-          },
-          'quiet',
-        );
-        q.append(icon('down'));
-        q.setAttribute('aria-expanded', String(detail === 'context'));
-        $('actions').append(q);
-      }
+      if (focus.parent) $('actions').prepend(btn('К фразе', () => read(focus.parent), 'quiet', 'back'));
+      if (focus.original) $('actions').hidden = true;
       const area = $('detail');
       area.replaceChildren();
       if (detail === 'kept') {
         area.append(
-          el('p', 'muted', 'Сохранено в 2000NL'),
+          el('p', 'muted', 'Сохранено в 2000nl'),
           btn(libraryName, () => listPage(), 'quiet', 'bookmark'),
           btn(
             'Отменить',
@@ -1945,31 +1986,52 @@
           ),
         );
       }
-      if (detail === 'context') {
-        const block = el('div', 'sentence-block');
-        const sentence = lines[focus.line],
-          range = parts(sentence),
-          start = range[focus.a].index,
-          stop = range[focus.b].index + range[focus.b][0].length;
-        const quote = el('p');
-        quote.append(
-          sentence.slice(0, start),
-          el('mark', '', sentence.slice(start, stop)),
-          sentence.slice(stop),
-        );
-        block.append(quote);
-        const item = slices.get([focus.line, 0, range.length - 1].join('/'));
-        for (const target of new Set(targets.map((t) => (t === item.lang ? 'own' : t)))) {
-          const p = el('p', 'sense');
-          p.append(el('span', 'label', (target === 'own' ? item.lang : target).toUpperCase()));
-          item.aligned[target].forEach(({ text, ids }, n) => {
-            if (n) p.append(' ');
-            p.append(ids.some((i) => i >= focus.a && i <= focus.b) ? el('mark', '', text) : text);
-          });
-          block.append(p);
-        }
-        area.append(block);
+    }
+    function controls() {
+      const row = $('back');
+      row.replaceChildren();
+      const whole = focus.parent || focus;
+      if (whole.original) {
+        row.append(btn('К выделению', () => read(whole.original, whole.wasReady || sessionGrant), 'scope', 'back'));
+      } else if (focus.line != null && (focus.a !== 0 || focus.b !== spans[focus.line].length - 1)) {
+        const expand = btn('Всё предложение ↗', () => {
+          const line = fromLine(focus.line, 0, spans[focus.line].length - 1);
+          read({ ...line, text: lines[focus.line], original: focus, wasReady: ready }, true);
+        }, 'scope');
+        expand.setAttribute('aria-label', 'Всё предложение');
+        row.append(expand);
+      } else if (focus.fromList) row.append(btn('К сохранённым', listPage, 'scope', 'back'));
+      if (focus.line != null) {
+        const mode = btn('Автоперевод', () => {
+          sessionGrant = !sessionGrant;
+          mode.setAttribute('aria-checked', String(sessionGrant));
+          if (!ready && sessionGrant) {
+            read(focus, true);
+            $('back').querySelector('.mode').focus({preventScroll: true});
+          }
+        }, 'mode');
+        mode.setAttribute('role', 'switch');
+        mode.setAttribute('aria-checked', String(sessionGrant));
+        mode.setAttribute('aria-describedby', 'px-policy');
+        row.append(mode);
       }
+      const note = el('div', 'policy');
+      note.id = 'px-policy';
+      note.hidden = true;
+      if (focus.line != null)
+        note.append(el('p', '', 'Автоперевод действует на gutenberg.org, пока открыта панель.'));
+      note.append(el('p', '', connected
+        ? '2000nl передаёт ИИ выделение и предложение для контекста. Ответ хранится в 2000nl 30 дней.'
+        : 'Google получает только текст, который вы переводите.'));
+      const info = btn('', () => {
+        note.hidden = !note.hidden;
+        info.setAttribute('aria-expanded', String(!note.hidden));
+      }, 'info');
+      info.setAttribute('aria-label', 'Как работает перевод');
+      info.setAttribute('aria-expanded', 'false');
+      info.setAttribute('aria-controls', note.id);
+      info.append(el('span', '', 'i'));
+      row.append(info, note);
     }
     function popup(kind, title) {
       dismiss();
@@ -2034,22 +2096,9 @@
       p.append(
         connected
           ? btn(libraryName, () => listPage(), 'option', 'bookmark')
-          : btn('Войти в 2000NL', () => connect(false), 'option', 'next'),
+          : btn('Войти в 2000nl', () => connect(false), 'option', 'next'),
         btn('Вставить текст', () => manual(), 'option', 'paste'),
         el('div', 'sep'),
-        ...(sessionGrant
-          ? [
-              btn(
-                'Остановить автоперевод',
-                () => {
-                  sessionGrant = false;
-                  clearMenu();
-                },
-                'option',
-                'shield',
-              ),
-            ]
-          : []),
         btn(
           isDark() ? 'Дневная тема' : 'Ночная тема',
           () => {
@@ -2061,11 +2110,11 @@
           'option',
           isDark() ? 'sun' : 'moon',
         ),
-        ...(connected ? [btn('Выйти из 2000NL', signOut, 'option', 'next')] : []),
+        ...(connected ? [btn('Выйти из 2000nl', signOut, 'option', 'next')] : []),
       );
     }
     function signOut() {
-      const p = page('Выйти из 2000NL?');
+      const p = page('Выйти из 2000nl?');
       p.append(
         el('p', '', 'Слова останутся в аккаунте. После выхода будет доступен обычный перевод.'),
         btn(
@@ -2098,7 +2147,7 @@
       const p = page(libraryName),
         list = el('div');
       p.append(
-        el('p', 'muted', 'Слова хранятся в 2000NL. Здесь видны недавние сохранения из этого браузера.'),
+        el('p', 'muted', 'Слова хранятся в 2000nl. Здесь видны недавние сохранения из этого браузера.'),
       );
       if (!saved.size) {
         p.append(el('p', '', 'Нажмите «Сохранить» под переводом, и слово появится здесь.'));
@@ -2186,44 +2235,8 @@
       );
       input.focus({ preventScroll: true });
     }
-    function consent(host, signingIn, saving = false) {
-      const guest = !connected && !signingIn;
-      const copy = guest
-        ? 'Google получит только выделенный текст.'
-        : 'Для перевода 2000NL передаст ИИ выделение и одно предложение. Ответ хранится в 2000NL 30 дней.';
-      function translate(auto) {
-        if (signingIn) connected = true;
-        sessionGrant = auto && focus.line != null;
-        ready = true;
-        read(focus);
-        if (saving && active && !saved.has(active.key)) {
-          $('detail').append(el('p', 'muted', 'Теперь можно сохранить это значение в 2000NL.'));
-        }
-      }
-      host.append(
-        el('p', 'handoff', copy),
-        btn(
-          signingIn ? 'Попробовать с 2000NL' : 'Перевести один раз',
-          () => translate(false),
-          'action solid',
-        ),
-      );
-      if (guest) host.append(btn('Войти в 2000NL', () => connect(false), 'quiet login'));
-      if (focus.line != null) {
-        const auto = btn('Переводить при выделении', () => translate(true), 'follow');
-        auto.setAttribute('aria-label', 'Переводить при выделении');
-        auto.append(
-          el(
-            'small',
-            '',
-            'Каждое выделение на gutenberg.org сразу отправится на перевод, пока открыта панель.',
-          ),
-        );
-        host.append(auto);
-      }
-    }
     function connect(saving) {
-      const p = page(saving ? 'Сохранить в 2000NL' : 'Читать с 2000NL');
+      const p = page(saving ? 'Сохранить в 2000nl' : 'Читать с 2000nl');
       p.append(
         el(
           'p',
@@ -2233,16 +2246,25 @@
             : 'Узнавайте, почему слово переведено именно так, и сохраняйте нужные значения в личный словарь.',
         ),
       );
-      consent(p, true, saving);
+      p.append(btn('Попробовать с 2000nl', () => {
+        connected = true;
+        sessionGrant = false;
+        read(focus, true);
+      }, 'action solid'));
     }
     $('lang').onclick = () => (menu === 'languages' ? clearMenu() : langs());
     $('menu').onclick = () => (menu === 'options' ? clearMenu() : options());
     document.addEventListener('pointerdown', (e) => {
+      if (!$('back').contains(e.target)) $('back').querySelector('.info[aria-expanded=true]')?.click();
       if (menu && !$('popup').contains(e.target) && !root.querySelector('.top').contains(e.target))
         clearMenu();
     });
     root.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
+      if ($('back').querySelector('.info[aria-expanded=true]')) {
+        $('back').querySelector('.info').click();
+        return;
+      }
       if (!tip.hidden) {
         dismiss();
         return;
@@ -2268,7 +2290,7 @@
       });
     book.addEventListener('pointerdown', dismiss);
     restore(window.openai?.widgetState);
-    read(fromLine(1, 6, 13));
+    read(fromLine(1, 6, 13), true);
     window.addEventListener('openai:set_globals', (e) => {
       const state = e.detail?.globals?.widgetState;
       if (state) {

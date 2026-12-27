@@ -232,10 +232,19 @@ switch (scenario) {
         assert.equal(simple.result.translatedText, 'synthetic');
         for (const message of [platform, lookup])
             assert.equal((await run({ ...message, ownerId: randomUUID() })).error, '2000nl_session_changed');
-        const { phraseInput, loadAligned } = await import(
+        const { phraseInput, loadAligned, sentenceSelection } = await import(
             pathToFileURL(path.join(build, 'html', 'readingAccess.js'))
         );
         const repeat = { selectedText: 'het', sentence: 'het en het', sourceBinding: { charStart: 7 } };
+        assert.equal(sentenceSelection({ selectedText: 'huis' }), null);
+        assert.equal(sentenceSelection({ ...selection, sentence: 'huis.' }), null);
+        assert.equal(sentenceSelection({ ...selection, sentence: 'Other context.' }), null);
+        assert.equal(sentenceSelection({ ...selection, sentence: 'huis '.repeat(401) }), null);
+        assert.equal(sentenceSelection({ ...selection, sentence: 'huis '.repeat(25) }).plainOnly, false);
+        assert.equal(sentenceSelection({ ...selection, sentence: 'huis '.repeat(26) }).plainOnly, true);
+        assert.deepEqual(phraseInput(sentenceSelection(repeat)), {
+            text: repeat.sentence, context: repeat.sentence, start: 0,
+        });
         const input = phraseInput(repeat);
         assert.equal(input.start, 7);
         assert.deepEqual(phraseInput({ ...repeat, sourceBinding: null }), {

@@ -53,7 +53,7 @@ export function recentScreen({ session, open, command, reader, lang, explain }) 
         results,
         el('hr'),
         clear,
-        el('p', 'Очистка истории оставит коллекции и обучение в 2000NL без изменений.', 'muted'),
+        el('p', 'Очистка истории оставит коллекции и обучение в 2000nl без изменений.', 'muted'),
     );
     let rows = [],
         generation = 0,

@@ -45,7 +45,7 @@ const manifest = {
     name: identity.name,
     version: identity.version,
     version_name: identity.version + ' · Reader Preview 3',
-    description: 'Переводы в контексте, личные заметки и коллекции 2000NL. Тестовая сборка.',
+    description: 'Переводы в контексте, личные заметки и коллекции 2000nl. Тестовая сборка.',
     minimum_chrome_version: '116',
     permissions: ['activeTab', 'identity', 'storage', 'sidePanel', 'contextMenus'],
     host_permissions: urls.map((u) => u + '/*'),
