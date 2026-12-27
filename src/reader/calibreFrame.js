@@ -8,10 +8,18 @@
     if (window === top) {
         chrome.runtime.onMessage.addListener((request, sender, reply) => {
             if (request.action !== 'calibreOwner' || !worker(sender)) return;
-            const frame = document.activeElement;
+            const selector = 'iframe[id^="read-book-iframe-"][srcdoc][sandbox]';
+            // Calibre focuses the selection toolbar before the worker can
+            // acknowledge the excerpt. Accept only its adjacent book frame.
+            const active = document.activeElement;
+            const frames =
+                active?.matches('#book-selection-bar-overlay') && active.clientWidth && active.clientHeight
+                    ? active.parentElement.querySelectorAll(':scope > div > ' + selector)
+                    : [];
+            const frame = frames.length === 1 ? frames[0] : active;
             const owner =
                 new URLSearchParams(location.hash.slice(1)).get('mode') === 'read_book' &&
-                frame?.matches('iframe[id^="read-book-iframe-"][srcdoc][sandbox]') &&
+                frame?.matches(selector) &&
                 !frame.sandbox.contains('allow-same-origin') &&
                 frame.clientWidth &&
                 frame.clientHeight;
@@ -36,7 +44,7 @@
         });
     });
     function capture() {
-        if (dragging || !book() || !document.hasFocus()) return;
+        if (dragging || !book() || performance.now() - lastGesture > 1000) return;
         const selection = document.getSelection();
         if (!selection?.rangeCount || selection.isCollapsed) {
             previous = null;
@@ -103,21 +111,16 @@
         } else lastGesture = performance.now();
         clearTimeout(timer);
         if (event.type === 'pointerdown') {
+            if (event.button !== 0) return;
             dragging = true;
             previous = null;
             return;
         }
-        if (event.type !== 'selectionchange') {
-            dragging = false;
-            capture();
-        }
-        if (!dragging) timer = setTimeout(capture, 150);
+        if (event.type !== 'selectionchange') dragging = false;
+        // The toolbar may already own focus at pointerup. Wait for the
+        // final range, including the last selectionchange of a drag.
+        if (!dragging) timer = setTimeout(capture, 90);
     }
     for (const name of ['pointerdown', 'pointerup', 'pointercancel', 'keyup', 'selectionchange'])
         document.addEventListener(name, schedule, { capture: true, passive: true });
-    window.addEventListener('blur', () => {
-        clearTimeout(timer);
-        dragging = false;
-        lastGesture = -Infinity;
-    });
 })();

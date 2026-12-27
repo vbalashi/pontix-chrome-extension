@@ -439,13 +439,26 @@ async function run() {
                 const frame = document.createElement('iframe');
                 frame.id = 'other-frame';
                 frame.sandbox = 'allow-popups allow-scripts allow-popups-to-escape-sandbox';
+                const wrapper = document.createElement('div'),
+                    overlay = document.createElement('div');
+                overlay.id = 'book-selection-bar-overlay';
+                overlay.tabIndex = 0;
+                overlay.textContent = 'Selection';
+                wrapper.append(frame);
+                // Emulate Calibre showing and focusing its own toolbar before
+                // the worker confirms the document. No selected text crosses the frame.
+                window.addEventListener('message', (event) => {
+                    if (event.source === frame.contentWindow && event.data === 'showToolbar') overlay.focus();
+                });
                 frame.srcdoc =
-                    '<body class=calibre-viewer-paginated><p>Dit is een <b>boek</b> dat je <em>leest</em>.</p></body>';
-                document.body.replaceChildren(frame);
+                    '<body class=calibre-viewer-paginated><p>Dit is een <b>boek</b> dat je <em>leest</em>.</p>' +
+                    '<script>document.onselectionchange=()=>{if(!getSelection().isCollapsed) parent.postMessage("showToolbar","*")}</script></body>';
+                document.body.replaceChildren(wrapper, overlay);
             });
             const child = web.frameLocator('iframe');
             await child.locator('b').dblclick();
             await web.waitForTimeout(350);
+            assert.equal(await web.evaluate(() => document.activeElement.id), 'book-selection-bar-overlay');
             assert.ok(await panel.evaluate("document.querySelector('#selection').textContent!=='boek'"));
             await web.locator('iframe').evaluate((f) => (f.id = 'read-book-iframe-1'));
             for (const [tag, text] of [

@@ -153,8 +153,9 @@ Chrome storage namespace in the same profile. See the
   the top content script. The worker's explicit Chrome selection menu treats
   a standalone excerpt as a text document and does not infer a frame URL.
 - For Calibre Zen (Chrome 119+), `calibreFrame.js` runs in the isolated
-  content world. Only a focused, opaque Calibre srcdoc directly under the
+  content world. Only an opaque Calibre srcdoc directly under the
   top page can submit a bounded selection through a dedicated one-shot port.
+  Focus must be on the frame or its adjacent Calibre selection toolbar.
   `calibreSelection.js` checks the sender, the active sandbox in the parent
   reader and a per-selection nonce in the originating document. The shared
   top-frame command gate is unchanged. Saving rechecks that document and
