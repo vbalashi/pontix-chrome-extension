@@ -24,18 +24,6 @@
     margin: 0;
     width: 100%;
 }
-.reading-home .follow-site {
-    display: flex;
-    align-items: flex-start;
-    gap: 9px;
-    margin: 2px 0 6px;
-    font-size: 13px;
-    font-weight: 400;
-}
-.reading-home .follow-site input {
-    margin: 2px 0;
-    flex: none;
-}
 .reading-home .translation {
     border-bottom: 1px solid var(--rule);
     padding-bottom: 20px;
@@ -46,7 +34,7 @@
         system-ui,
         sans-serif;
 }
-.reading-home .translation:first-child .translated {
+.reading-home .translation:first-of-type .translated {
     font-size: 21px;
     font-weight: 600;
 }
@@ -127,9 +115,6 @@
     min-width: 38px;
     font-size: 17px;
 }
-.reading-home .follow-site {
-    width: 100%;
-}
 .reading-home #tools button {
     min-height: 40px;
 }
@@ -139,7 +124,7 @@
 .reading-home .translation > div {
     min-height: 26px;
 }
-.reading-home .translation:first-child > div {
+.reading-home .translation:first-of-type > div {
     min-height: 30px;
 }
 .reading-home .translation small {
@@ -149,4 +134,58 @@
 .reading-home #tools p,
 .reading-home .translation p {
     font-size: 14px;
+}
+
+.reading-home .auto-read {
+    display: block;
+    text-align: left;
+    border-top: 1px solid var(--rule);
+    padding: 15px 0 8px;
+    border-radius: 0;
+    width: 100%;
+    font-size: 14px;
+}
+.reading-home .auto-read small {
+    display: block;
+    font:
+        400 13px/1.45 Inter,
+        system-ui,
+        sans-serif;
+    margin-top: 4px;
+}
+.reading-home .translated .aligned-word {
+    font: inherit;
+    white-space: pre-wrap;
+    display: inline;
+    cursor: pointer;
+}
+.reading-home .translated span.aligned-word {
+    cursor: help;
+}
+.reading-home .translated .word {
+    margin: 0;
+    padding: 0;
+}
+.reading-home .phrase-gloss {
+    padding: 7px 13px;
+    line-height: 1.38;
+}
+.reading-home .translation:not(:first-of-type) .translated {
+    font-weight: 450;
+}
+.reading-home #selection,
+.reading-home #selection button.word {
+    font-weight: 430;
+}
+.reading-home .translation:first-of-type .translated {
+    font-weight: 570;
+}
+
+.reading-home .auto-arrow {
+    float: right;
+    margin-right: 5px;
+    font-size: 17px;
+}
+.reading-home .auto-read:hover {
+    background: var(--soft);
 }

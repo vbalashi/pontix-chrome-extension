@@ -8,7 +8,7 @@ import {
 } from './platformClient.js';
 import { collectionCommands } from './panelCollectionClient.js';
 import { panelCardCommands } from './panelCardClient.js';
-import { analyzePhrase, validPhrase } from './phraseAnalysis.js';
+import { analyzePhrase, validPhrase, parseAccountPhrase } from './phraseAnalysis.js';
 import { providers, translatePersonal } from './readerProviders.js';
 
 const lists = new Map(collectionCommands);
@@ -19,6 +19,7 @@ const allowed = {
     basicTranslation: ['text', 'target'],
     accountTranslation: ['text', 'target', 'context', 'ownerId'],
     readingLookup: ['text', 'context', 'ownerId'],
+    accountPhrase: ['ownerId', 'text', 'targets', 'context', 'start'],
     phrase: ['text', 'targets', 'context', 'start'],
     recent: ['ownerId', 'entryId'],
     translate: ['provider', 'text', 'target', 'context', 'question'],
@@ -48,6 +49,8 @@ export function validReaderMessage(m, sender, id) {
             m.action === 'basicTranslation' || Boolean(bounded(m.ownerId, 128) && bounded(m.context, 4000))
         );
     }
+    if (m.action === 'accountPhrase')
+        return m.languageCode === undefined && Boolean(bounded(m.ownerId, 128)) && validPhrase(m);
     if (m.action === 'phrase') return m.languageCode === undefined && validPhrase(m);
     if (!lang(m.languageCode)) return false;
     if (m.action === 'translate')
@@ -272,6 +275,24 @@ async function apply(params, m) {
 // All windows share this worker. Serialize the read/check/create sequence per account and language.
 const jobs = new Map();
 export async function runReaderCommand(params, m) {
+    if (m.action === 'accountPhrase') {
+        const reply = await postPlatformQuery(
+            { ...params, expectedUserId: m.ownerId },
+            '/api/platform/v1/text-translation',
+            {
+                format: 'reader-v1',
+                purpose: 'pontix-phrase',
+                text: m.text,
+                contextText: m.context,
+                start: m.start,
+                targets: m.targets,
+            },
+            'platform_translation_failed',
+        );
+        if (!reply.success) return reply;
+        const result = parseAccountPhrase(reply.result, m);
+        return result ? { success: true, result } : fail('invalid_alignment');
+    }
     if (m.action === 'basicTranslation')
         return translatePersonal(params, {
             provider: 'google',

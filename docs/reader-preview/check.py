@@ -78,14 +78,12 @@ def exercise(browser, path):
 
     assert not translated()
     assert "Google" in loc("#px-read").inner_text()
-    loc(".follow input").check()
-    button("Перевести").click()
+    button("Переводить при выделении").click()
     assert len(translated()) == 2 and not loc("#px-answer .token").count()
     capture("guest")
     button("С пояснением").click()
-    assert not loc("#px-page .follow input").is_checked()
-    loc("#px-page .follow input").check()
-    button("Попробовать с 2000NL").click()
+    assert button("Попробовать с 2000NL").is_visible()
+    button("Переводить при выделении").click()
     assert translated() == [
         "но их адрес вам знать незачем",
         "but you need not know their address",
@@ -183,8 +181,7 @@ def exercise(browser, path):
     button("Остановить автоперевод").click()
     word(2, 2).click()
     assert not translated()
-    loc("#px-read .follow input").check()
-    button("Перевести").click()
+    button("Переводить при выделении").click()
     assert_result("с")
     for s in loc("article [data-word]").all():
         s.click()
@@ -248,7 +245,7 @@ def exercise(browser, path):
     button("Выйти из 2000NL").click()
     button("Выйти").click()
     assert not translated()
-    button("Перевести").click()
+    button("Перевести один раз").click()
     button("Сохранить").click()
     assert button("Попробовать с 2000NL").is_visible()
     button("К чтению").click()

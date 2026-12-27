@@ -18,7 +18,11 @@ chrome.runtime.onConnect.addListener((port) => {
                         storage: chrome.storage.local,
                         isCurrentBinding,
                         fetchImpl: (url, init) =>
-                            fetch(url, { signal: AbortSignal.timeout(24000), ...init, redirect: 'error' }),
+                            fetch(url, {
+                                signal: AbortSignal.timeout(m.action === 'accountPhrase' ? 50000 : 24000),
+                                ...init,
+                                redirect: 'error',
+                            }),
                     },
                     m,
                 );

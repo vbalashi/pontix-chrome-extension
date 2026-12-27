@@ -666,19 +666,22 @@
     margin: 20px 0 7px;
   }
   #px-reading .follow {
-    display: flex;
-    gap: 10px;
-    font: 14px/1.45 var(--body);
-    align-items: flex-start;
-    margin: 18px 0 22px;
+    display: block;
+    width: 100%;
+    border-top: 1px solid var(--rule);
+    padding: 16px 0 0;
+    font: 500 15px/1.45 var(--body);
+    text-align: left;
+    margin-top: 18px;
   }
-  #px-reading .follow input {
-    appearance: auto;
-    accent-color: var(--ink);
-    width: 16px;
-    height: 16px;
-    flex: none;
-    margin: 2px 0;
+  #px-reading .follow small {
+    display: block;
+    margin-top: 4px;
+    font: 400 14px/1.45 var(--body);
+    color: var(--second);
+  }
+  #px-reading .handoff + button {
+    margin-top: 16px;
   }
   #px-reading .handoff {
     color: var(--second);
@@ -2187,31 +2190,37 @@
       const guest = !connected && !signingIn;
       const copy = guest
         ? 'Google получит только выделенный текст.'
-        : '2000NL получит выделение и предложение, чтобы учесть смысл.';
-      const opt = el('label', 'follow'),
-        box = el('input');
-      box.type = 'checkbox';
-      opt.append(box, el('span', '', 'Переводить следующие выделения на gutenberg.org, пока открыта панель'));
-      const run = btn(
-        signingIn ? 'Попробовать с 2000NL' : 'Перевести',
-        () => {
-          if (signingIn) {
-            connected = true;
-            sessionGrant = false;
-          }
-          sessionGrant = box.checked && focus.line != null;
-          ready = true;
-          read(focus);
-          if (saving && active && !saved.has(active.key)) {
-            $('detail').append(el('p', 'muted', 'Теперь можно сохранить это значение в 2000NL.'));
-          }
-        },
-        'action solid',
+        : 'Для перевода 2000NL передаст ИИ выделение и одно предложение. Ответ хранится в 2000NL 30 дней.';
+      function translate(auto) {
+        if (signingIn) connected = true;
+        sessionGrant = auto && focus.line != null;
+        ready = true;
+        read(focus);
+        if (saving && active && !saved.has(active.key)) {
+          $('detail').append(el('p', 'muted', 'Теперь можно сохранить это значение в 2000NL.'));
+        }
+      }
+      host.append(
+        el('p', 'handoff', copy),
+        btn(
+          signingIn ? 'Попробовать с 2000NL' : 'Перевести один раз',
+          () => translate(false),
+          'action solid',
+        ),
       );
-      host.append(el('p', 'handoff', copy));
-      if (focus.line != null) host.append(opt);
-      host.append(run);
       if (guest) host.append(btn('Войти в 2000NL', () => connect(false), 'quiet login'));
+      if (focus.line != null) {
+        const auto = btn('Переводить при выделении', () => translate(true), 'follow');
+        auto.setAttribute('aria-label', 'Переводить при выделении');
+        auto.append(
+          el(
+            'small',
+            '',
+            'Каждое выделение на gutenberg.org сразу отправится на перевод, пока открыта панель.',
+          ),
+        );
+        host.append(auto);
+      }
     }
     function connect(saving) {
       const p = page(saving ? 'Сохранить в 2000NL' : 'Читать с 2000NL');

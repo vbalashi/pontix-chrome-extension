@@ -282,8 +282,15 @@ function fixtureServer(dir, reader=false) {
                 calls.translate++;
                 if(reader&&process.env.READER_ACCESS_SMOKE){
                     assert.ok(body.text===word && body.contextText===sentence);
-                    assert.ok(['ru','en'].includes(body.targetLanguageCode));
-                    return json({status:'ready',translatedText:'server fixture',translatorComment:'context fixture'});
+                    assert.deepEqual(body.targets, ['en', 'ru']);
+                    assert.equal(body.format, 'reader-v1');
+                    assert.equal(body.start, sentence.indexOf(word));
+                    return json({format: body.format, source: 'nl', status: 'ready',
+                        translations: body.targets.map(target => ({
+                            target, segments: [{ text: 'server fixture', ids: [0] }],
+                            glosses: ['word'], note: 'context fixture',
+                        })),
+                    });
                 }
                 assert.equal(body.text, phrase);
                 assert.equal(body.contextText, sentence);

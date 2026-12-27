@@ -156,7 +156,10 @@ Chrome storage namespace in the same profile. See the
   selection and sentence locally, scopes in-memory grants to origin, recipient
   and account, and routes requests through the panel port. Guest Google requests
   contain the selection only. Signed-in translations use the account-bound
-  platform route with sentence context. Errors never switch recipients.
+  platform route with sentence context. The worker validates the occurrence,
+  the ordered target set and all linked word IDs in the reader-v1 projection.
+  The panel holds the current result in memory. Server retention is 30 days.
+  Errors never switch recipients. Plain translation requires explicit intent.
   `readingLibrary.js` projects local addition receipts and offers existing
   meanings only after explicit intent. The standard smoke uses a personalized
   profile. Set `READER_ACCESS_SMOKE=1` for the default panel and

@@ -47,7 +47,7 @@ export function validPhrase(m) {
         count <= 25
     );
 }
-function decode(content, request, wordCount) {
+function decode(content, request, wordCount = tokens(request.text).length) {
     if (!bounded(content, 64000)) return null;
     let data;
     try {
@@ -95,6 +95,13 @@ function decode(content, request, wordCount) {
         translations.push({ target: row.target, segments, glosses: row.glosses, note: row.note });
     }
     return { source: data.source, translations };
+}
+export function parseAccountPhrase(value, request) {
+    if (value?.format !== 'reader-v1') return null;
+    if (value.status === 'pending' && Number.isSafeInteger(value.retryAfterMs) && value.retryAfterMs > 0)
+        return { status: 'pending', retryAfterMs: value.retryAfterMs };
+    if (value.status !== 'ready') return null;
+    return decode(JSON.stringify({ source: value.source, translations: value.translations }), request);
 }
 export async function analyzePhrase({ storage, fetchImpl }, m) {
     if (!validPhrase(m)) return { success: false, error: 'invalid_command' };

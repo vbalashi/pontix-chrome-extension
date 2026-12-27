@@ -1,5 +1,6 @@
 import { button, el, languages } from './readerSettings.js';
-import { selectionLanguage, accessScope, translateForReader } from './readingAccess.js';
+import { renderPhrase } from './phrasePanel.js';
+import { selectionLanguage, accessScope, translateForReader, loadAligned } from './readingAccess.js';
 import { showLibrary, chooseMeaning } from './readingLibrary.js';
 
 const $ = (id) => document.getElementById(id);
@@ -14,6 +15,9 @@ export async function startReading({ command, reader, session, open, home, state
         ? [...new Set(preferences.targets.filter((t) => Object.hasOwn(languages, t)))]
         : [];
     if (!targets.length) targets = ['ru', 'en'];
+    let aligned,
+        child,
+        loadId = 0;
     let selection = {},
         revision = 0,
         permitted = false,
@@ -84,7 +88,8 @@ export async function startReading({ command, reader, session, open, home, state
             const move = button('↑', () => {
                 targets = [code, ...targets.filter((c) => c !== code)];
                 const existing = panel.querySelector('[data-target="' + code + '"]');
-                if (existing) panel.prepend(existing);
+                if (aligned && account() && permitted) renderTranslations();
+                else if (existing) panel.prepend(existing);
                 check.focus({ preventScroll: true });
                 refresh();
                 persist();
@@ -115,6 +120,7 @@ export async function startReading({ command, reader, session, open, home, state
         const prev = selection,
             leaving = !!session.connected;
         busy = true;
+        permitted = false;
         grants.clear();
         close();
         revision++;
@@ -212,6 +218,7 @@ export async function startReading({ command, reader, session, open, home, state
     function display() {
         document.body.dataset.connected = String(!!account());
         const rev = ++revision;
+        aligned = child = undefined;
         permitted = false;
         close();
         toast('');
@@ -243,22 +250,20 @@ export async function startReading({ command, reader, session, open, home, state
             actions.append(el('p', 'Подключите аккаунт заново.'));
             return;
         }
-        const run = () => {
+        const run = (auto = false) => {
             if (rev !== revision || busy) return;
+            if (auto && scope) grants.add(scope.key);
             permitted = true;
             actions.replaceChildren();
-            renderTranslations();
+            const saveAfter = pendingSave;
+            pendingSave = false;
+            renderTranslations(saveAfter);
+            if (connected) return;
             if (selection.sourceBinding) {
-                const save = button(
-                    'Сохранить',
-                    () => (account() ? choose() : signInPage(true)),
-                    'primary',
-                    'save-meaning',
-                );
+                const save = button('Сохранить', () => signInPage(true), 'primary', 'save-meaning');
                 actions.append(save);
             }
-            if (!connected)
-                actions.append(button('С пояснением', () => signInPage(false), 'muted', 'explain-selection'));
+            actions.append(button('С пояснением', () => signInPage(false), 'muted', 'explain-selection'));
         };
         if (scope && grants.has(scope.key) && !$('reading').hidden) {
             run();
@@ -266,41 +271,31 @@ export async function startReading({ command, reader, session, open, home, state
         }
         const disclosure = connected
             ? selection.sentence && selection.sentence !== text
-                ? '2000NL получит выделение и предложение, чтобы учесть смысл.'
-                : '2000NL получит выделенный текст для перевода.'
+                ? 'Для перевода 2000NL передаст ИИ выделение и одно предложение.'
+                : 'Для перевода 2000NL передаст ИИ выделенный текст.'
             : 'Google получит только выделенный текст.';
-        const follow = el('input');
-        follow.type = 'checkbox';
-        follow.id = 'follow-site';
-        const caption = el('p', disclosure, 'muted');
-        actions.append(caption);
-        if (scope) {
-            const label = el('label', '', 'follow-site');
-            label.append(
-                follow,
-                document.createTextNode(
-                    'Переводить следующие выделения на ' + scope.host + ', пока открыта панель',
-                ),
-            );
-            actions.append(label);
-        }
+        actions.append(el('p', disclosure + (connected ? ' Ответ хранится в 2000NL 30 дней.' : ''), 'muted'));
         actions.append(
             button(
-                pendingSave ? 'Перевести и выбрать значение' : 'Перевести',
-                () => {
-                    if (rev !== revision) return;
-                    if (scope && follow.checked) grants.add(scope.key);
-                    run();
-                    if (pendingSave) {
-                        pendingSave = false;
-                        choose();
-                    }
-                },
+                pendingSave ? 'Перевести и выбрать значение' : scope ? 'Перевести один раз' : 'Перевести',
+                () => run(),
                 'primary',
                 'run',
             ),
         );
-        if (!connected) actions.append(button('Войти в 2000NL', () => signInPage(false), 'muted'));
+        if (scope && !pendingSave) {
+            const auto = button('Переводить при выделении', () => run(true), 'auto-read', 'follow-site');
+            auto.append(el('span', '→', 'auto-arrow'));
+            auto.append(
+                el(
+                    'small',
+                    'Каждое выделение на ' +
+                        scope.host +
+                        ' сразу отправится на перевод, пока открыта панель.',
+                ),
+            );
+            actions.append(auto);
+        }
         if (pendingSave)
             actions.append(
                 button(
@@ -314,17 +309,17 @@ export async function startReading({ command, reader, session, open, home, state
             );
     }
 
-    async function choose() {
+    async function choose(term = selection.selectedText, source) {
         const rev = revision,
             id = account(),
             slot = el('div');
         if (!permitted || !id || !selection.sourceBinding) return;
         details.replaceChildren(slot);
         const current = () => rev === revision && slot.isConnected && account() === id;
-        const languageCode = await detected;
+        const languageCode = source || (await detected);
         if (!current()) return;
         await chooseMeaning({
-            selection,
+            selection: { ...selection, selectedText: term },
             host: slot,
             ownerId: id,
             reader,
@@ -346,7 +341,102 @@ export async function startReading({ command, reader, session, open, home, state
         });
     }
     let detected;
-    function renderTranslations() {
+    function expired(reply) {
+        if (
+            reply.status !== 401 &&
+            !['missing_2000nl_session', 'invalid_grant', '2000nl_session_changed'].includes(reply.error)
+        )
+            return false;
+        grants.clear();
+        permitted = false;
+        revision++;
+        aligned = child = undefined;
+        $('selection').textContent = selection.selectedText;
+        panel.replaceChildren(el('p', 'Войдите в 2000NL заново.'));
+        details.replaceChildren();
+        close();
+        document.body.dataset.connected = 'false';
+        session.connected = false;
+        session.user = null;
+        actions.replaceChildren(button('Войти в 2000NL', () => signInPage(false), 'soft'));
+        return true;
+    }
+    async function alignedView(ownerId, saveAfter) {
+        const rev = revision,
+            attempt = ++loadId,
+            input = selection;
+        const current = () => rev === revision && attempt === loadId && account() === ownerId && permitted;
+        const missing = targets.filter((t) => !aligned?.translations.some((r) => r.target === t));
+        if (missing.length) {
+            panel.replaceChildren(el('p', 'Переводим…', 'muted'));
+            $('selection').textContent = input.selectedText;
+            details.replaceChildren();
+            actions.replaceChildren();
+            const reply = await loadAligned({ reader, selection: input, ownerId, targets: missing, current });
+            if (!reply || !current() || expired(reply)) return;
+            if (
+                !reply.success ||
+                reply.result.status === 'pending' ||
+                (aligned && aligned.source !== reply.result.source)
+            ) {
+                const msg =
+                    reply.status === 429
+                        ? 'Слишком много запросов. Попробуйте позже.'
+                        : reply.result?.status === 'pending'
+                          ? 'Перевод ещё готовится.'
+                          : 'Не удалось разобрать выделение.';
+                panel.replaceChildren(
+                    el('p', msg, 'muted'),
+                    button('Повторить', () => alignedView(ownerId, saveAfter), 'soft'),
+                );
+                if (reply.status !== 429)
+                    panel.append(
+                        button(
+                            'Обычный перевод',
+                            () => {
+                                loadId++;
+                                aligned = child = undefined;
+                                panel.replaceChildren();
+                                renderTranslations(false, true);
+                                if (input.sourceBinding)
+                                    actions.append(
+                                        button('Сохранить', () => choose(), 'primary', 'save-meaning'),
+                                    );
+                            },
+                            'muted',
+                        ),
+                    );
+                return;
+            }
+            if (!aligned) aligned = reply.result;
+            else aligned.translations.push(...reply.result.translations);
+        }
+        const result = {
+            source: aligned.source,
+            translations: targets.map((t) => aligned.translations.find((r) => r.target === t)),
+        };
+        renderPhrase({
+            host: panel,
+            heading: $('selection'),
+            tools: actions,
+            text: input.selectedText,
+            context: input.sentence || input.selectedText,
+            result,
+            initialWord: child,
+            clear: () => details.replaceChildren(),
+            onView: (term, source, id) => {
+                child = id;
+                if (!input.sourceBinding) return;
+                actions.append(button('Сохранить', () => choose(term, source), 'primary', 'save-meaning'));
+                if (saveAfter) {
+                    saveAfter = false;
+                    choose(term, source);
+                }
+            },
+        });
+    }
+    function renderTranslations(saveAfter = false, plain = false) {
+        if (account() && !plain) return alignedView(account(), saveAfter);
         if (panel.dataset.revision !== String(revision)) {
             panel.dataset.revision = String(revision);
             detected = selectionLanguage(selection, (text) => chrome.i18n.detectLanguage(text));
@@ -378,25 +468,7 @@ export async function startReading({ command, reader, session, open, home, state
                 });
                 if (!current() || !reply) return;
                 if (!reply.success || !reply.result?.translatedText) {
-                    if (
-                        id &&
-                        (reply.status === 401 ||
-                            ['missing_2000nl_session', 'invalid_grant', '2000nl_session_changed'].includes(
-                                reply.error,
-                            ))
-                    ) {
-                        grants.clear();
-                        permitted = false;
-                        revision++;
-                        panel.replaceChildren(el('p', 'Войдите в 2000NL заново.'));
-                        details.replaceChildren();
-                        close();
-                        document.body.dataset.connected = 'false';
-                        session.connected = false;
-                        session.user = null;
-                        actions.replaceChildren(button('Войти в 2000NL', () => signInPage(false), 'soft'));
-                        return;
-                    }
+                    if (id && expired(reply)) return;
                     body.replaceChildren(
                         el(
                             'p',

@@ -230,7 +230,6 @@ async function run() {
             await select(phrase);
             assert.equal(fixture.calls.personal, 0);
             await click('follow-site');
-            await click('run');
             await until('two guest translations', () =>
                 panel.evaluate("document.querySelectorAll('.translated').length===2"),
             );
@@ -300,11 +299,11 @@ async function run() {
             await click('run');
             await until('account translation and notes', () =>
                 panel.evaluate(
-                    "document.querySelectorAll('.translated').length===2 && document.querySelectorAll('.translation p').length===2",
+                    "document.querySelectorAll('.translated').length===2 && document.querySelectorAll('.translation p').length===1",
                 ),
             );
             assert.equal(fixture.calls.personal, 6);
-            assert.equal(fixture.calls.translate, 2);
+            assert.equal(fixture.calls.translate, 1);
             assert.equal(fixture.calls.lookup, 0);
             assert.equal(fixture.collections.added, 0);
             await click('save-meaning');

@@ -48,9 +48,46 @@ export async function translateForReader({ reader, selection, languageCode, owne
     if (!current()) return null;
     if (!ownerId) return reader('basicTranslation', { text, languageCode, target });
     const args = { text, languageCode, ownerId, target, context: selection.sentence || text };
+    return poll(reader, 'accountTranslation', args, current);
+}
+
+export function phraseInput(selection) {
+    const text = selection.selectedText;
+    let context = selection.sentence || text;
+    let start = selection.sourceBinding?.charStart;
+    if (!Number.isInteger(start) || start < 0 || context.slice(start, start + text.length) !== text) {
+        start = context.indexOf(text);
+        if (start < 0 || context.lastIndexOf(text) !== start) {
+            start = 0;
+            context = text;
+        }
+    }
+    return { text, context, start };
+}
+
+export async function loadAligned({ reader, selection, ownerId, targets, current }) {
+    const input = phraseInput(selection);
+    const translations = [];
+    let source;
+    for (let i = 0; i < targets.length; i += 4) {
+        const reply = await poll(
+            reader,
+            'accountPhrase',
+            { ownerId, ...input, targets: targets.slice(i, i + 4) },
+            current,
+        );
+        if (!reply?.success || reply.result.status === 'pending') return reply;
+        if (source && source !== reply.result.source) return { success: false, error: 'invalid_alignment' };
+        source = reply.result.source;
+        translations.push(...reply.result.translations);
+    }
+    return { success: true, result: { source, translations } };
+}
+
+async function poll(reader, action, args, current) {
     for (let i = 0; i < 5; i++) {
         if (!current()) return null;
-        const response = await reader('accountTranslation', args);
+        const response = await reader(action, args);
         if (response.result?.status !== 'pending' || i === 4) return response;
         await new Promise((done) =>
             setTimeout(done, Math.min(6000, Math.max(500, response.result.retryAfterMs))),

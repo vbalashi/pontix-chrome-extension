@@ -232,6 +232,70 @@ switch (scenario) {
         assert.equal(simple.result.translatedText, 'synthetic');
         for (const message of [platform, lookup])
             assert.equal((await run({ ...message, ownerId: randomUUID() })).error, '2000nl_session_changed');
+        const { phraseInput, loadAligned } = await import(
+            pathToFileURL(path.join(build, 'html', 'readingAccess.js'))
+        );
+        const repeat = { selectedText: 'het', sentence: 'het en het', sourceBinding: { charStart: 7 } };
+        const input = phraseInput(repeat);
+        assert.equal(input.start, 7);
+        assert.deepEqual(phraseInput({ ...repeat, sourceBinding: null }), {
+            text: 'het',
+            context: 'het',
+            start: 0,
+        });
+        const rich = { version: 1, action: 'accountPhrase', ownerId, ...input, targets: ['ru', 'en'] };
+        assert.ok(isValid(rich));
+        for (const patch of [
+            { ownerId: '' },
+            { languageCode: 'nl' },
+            { start: 1 },
+            { targets: ['ru', 'ru'] },
+            { provider: 'openai' },
+            { question: 'foo' },
+        ])
+            assert.ok(!isValid({ ...rich, ...patch }));
+        assert.equal((await run({ ...rich, ownerId: randomUUID() })).error, '2000nl_session_changed');
+        let idx = 0;
+        const alignedParams = {
+            ...params,
+            fetchImpl: async (url, init) => {
+                idx++;
+                assert.equal(new URL(url).pathname, '/api/platform/v1/text-translation');
+                assert.ok(init.headers.Authorization === 'Bearer ' + session.access_token);
+                const payload = JSON.parse(init.body);
+                assert.deepEqual(payload, {
+                    format: 'reader-v1',
+                    purpose: 'pontix-phrase',
+                    text: 'het',
+                    contextText: repeat.sentence,
+                    start: 7,
+                    targets: rich.targets,
+                });
+                return response({
+                    format: 'reader-v1',
+                    status: 'ready',
+                    source: 'nl',
+                    translations: rich.targets.map((target) => ({
+                        target,
+                        segments: [{ text: 'test', ids: [idx - 1] }],
+                        glosses: ['test'],
+                        note: '',
+                    })),
+                });
+            },
+        };
+        const execute = (action, fields) =>
+            runReaderCommand(alignedParams, { version: 1, action, ...fields });
+        const aligned = await loadAligned({
+            reader: execute,
+            selection: repeat,
+            ownerId,
+            targets: rich.targets,
+            current: () => true,
+        });
+        assert.equal(aligned.result.translations.length, 2);
+        assert.equal(idx, 1);
+        assert.equal((await runReaderCommand(alignedParams, rich)).error, 'invalid_alignment');
         const queries = [];
         const forms = await runReaderCommand(
             {

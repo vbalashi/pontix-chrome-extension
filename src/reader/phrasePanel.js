@@ -1,7 +1,18 @@
 // One selection, one ephemeral response. Hover, word navigation and return are local.
 import { button, el } from './readerSettings.js';
 
-export function renderPhrase({ host, heading, tools, text, context, result, clear, lookup }) {
+export function renderPhrase({
+    host,
+    heading,
+    tools,
+    text,
+    context,
+    result,
+    clear,
+    lookup,
+    onView,
+    initialWord,
+}) {
     const words = Array.from(text.matchAll(/[\p{L}\p{M}\p{N}]+(?:['’\-][\p{L}\p{M}\p{N}]+)*/gu));
     const { source, translations } = result;
     const tip = el('div', '', 'phrase-gloss');
@@ -67,16 +78,21 @@ export function renderPhrase({ host, heading, tools, text, context, result, clea
             tools.append(button('← К фразе', () => draw(), 'muted'));
         } else {
             let end = 0;
-            words.forEach((match, j) => {
-                const node = button(match[0], () => draw(j), 'word');
-                wire(node, [j]);
-                heading.append(text.slice(end, match.index), node);
-                end = match.index + match[0].length;
-            });
+            if (onView && words.length === 1) {
+                heading.append(text);
+                end = text.length;
+            } else
+                words.forEach((match, j) => {
+                    const node = button(match[0], () => draw(j), 'word');
+                    wire(node, [j]);
+                    heading.append(text.slice(end, match.index), node);
+                    end = match.index + match[0].length;
+                });
             heading.append(text.slice(end));
         }
         for (const row of translations) {
             const block = el('section', '', 'translation');
+            block.dataset.target = row.target;
             const body = el('div'),
                 translation = el('div', '', 'translated');
             translation.lang = row.target;
@@ -94,7 +110,8 @@ export function renderPhrase({ host, heading, tools, text, context, result, clea
                     translation.append(node);
                 }
             body.append(translation);
-            if (!child && row.note) body.append(el('p', row.note, 'muted'));
+            if (!child && row.note && (!onView || row === translations[0]))
+                body.append(el('p', row.note, 'muted'));
             block.append(el('span', row.target.toUpperCase(), 'tag'), body);
             host.append(block);
         }
@@ -111,11 +128,12 @@ export function renderPhrase({ host, heading, tools, text, context, result, clea
             );
             host.append(save, el('small', 'Для поиска 2000NL получит выделение и предложение.'));
         }
-        if (!child && context !== text) {
+        if (onView) onView(term, source, id);
+        if (!onView && !child && context !== text) {
             const d = el('details');
             d.append(el('summary', 'Предложение в книге'), el('p', context));
             host.append(d);
         }
     }
-    draw();
+    draw(initialWord);
 }
