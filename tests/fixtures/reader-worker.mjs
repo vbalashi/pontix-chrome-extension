@@ -30,6 +30,12 @@ const original = {
 const panel = { id: 'fixture', url: 'chrome-extension://fixture/html/sidebar.html' };
 const add = { ...original, action: 'add', entryId, learn: false };
 const create = { ...original, action: 'create', definition: 'woning', notes: '' };
+const fragment = { ...original, action: 'createFragment', example: 'Dat is mijn huis.' };
+const withTranslation = {
+    ...original,
+    action: 'createFragment',
+    translation: { languageCode: 'ru', text: 'дом' },
+};
 const draft = {
     ownerId,
     languageCode: 'nl',
@@ -139,6 +145,13 @@ const params = {
         writes.push(body.action);
         if (body.action === 'create-user-entry') {
             assert.equal(present, false);
+            if (scenario === 'fragment' || scenario === 'withTranslation') {
+                const fields =
+                    scenario === 'fragment'
+                        ? { example: { source: fragment.example } }
+                        : { translation: withTranslation.translation };
+                assert.deepEqual(body.entry, { languageCode: 'nl', headword: 'huis', ...fields });
+            }
             present = true;
             return response({ ok: true, action: body.action, entryId });
         }
@@ -151,7 +164,7 @@ const params = {
 const run = (m) => runReaderCommand(params, m);
 switch (scenario) {
     case 'sender': {
-        for (const m of [add, create, generated, translate]) {
+        for (const m of [add, create, generated, translate, fragment, withTranslation]) {
             assert.ok(isValid(m));
             for (const who of [
                 { ...panel, id: 'other' },
@@ -605,10 +618,42 @@ switch (scenario) {
         assert.deepEqual(writes, ['create-user-entry', 'add-to-list']);
         break;
     }
+    case 'fragment':
+    case 'withTranslation': {
+        for (const patch of [
+            { example: '' },
+            { definition: 'not a translation' },
+            { translation: withTranslation.translation },
+            { headword: 'a '.repeat(27) },
+            { learn: true },
+        ])
+            assert.equal(isValid({ ...fragment, ...patch }), false);
+        for (const translation of [
+            null,
+            {},
+            { languageCode: 'nl', text: 'huis' },
+            { languageCode: 'ru', text: '' },
+            { ...withTranslation.translation, extra: 1 },
+        ])
+            assert.equal(isValid({ ...withTranslation, translation }), false);
+        const message = scenario === 'fragment' ? fragment : withTranslation;
+        assert.equal(
+            (await runReaderCommand({ ...params, isCurrentBinding: async () => false }, message)).error,
+            'stale_selection',
+        );
+        assert.equal(writes.length, 0);
+        const result = await run(message);
+        assert.ok(result.success && result.result.created);
+        assert.deepEqual(writes, ['create-user-entry', 'add-to-list']);
+        assert.equal((await run(message)).error, 'existing_entry');
+        assert.equal(writes.length, 2);
+        break;
+    }
     case 'conflicts': {
         present = true;
         for (relation of ['exact', 'inflection', 'similar'])
-            for (const m of [generated, create]) assert.equal((await run(m)).error, 'existing_entry');
+            for (const m of [generated, create, fragment, withTranslation])
+                assert.equal((await run(m)).error, 'existing_entry');
         present = false;
         mode = 'race';
         lookupCount = 0;

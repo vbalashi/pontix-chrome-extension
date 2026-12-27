@@ -604,13 +604,17 @@ async function start() {
     ]);
     if (prefs.readerPreferences?.profiles?.length) Object.assign(state, prefs.readerPreferences);
     Object.assign(session, result?.session);
-    // Connected 2.0.1 readers start on the new panel once. Keep personal profiles
-    // available, but never inherit an automatic grant for the previous provider.
+    // Recover readers stranded by the retired profile switch without deleting
+    // stored profiles. Never carry grants across translation recipients.
     const existing = prefs.readerPreferences;
     const customized =
         existing?.profiles?.length &&
         (existing.active !== 0 || JSON.stringify(existing.profiles) !== JSON.stringify(defaults.profiles));
-    if (customized && session.connected && existing.readingHome === undefined) {
+    if (
+        customized &&
+        existing.readingHome !== true &&
+        (session.connected || existing.readingHome === false)
+    ) {
         state.readingHome = true;
         state.sites = {};
         await chrome.storage.local.set({ readerPreferences: state });

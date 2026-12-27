@@ -50,6 +50,8 @@ function fixtureServer(dir, reader=false) {
     const expectedId = reader ? 'odbdniaogfjdkaalmomnjmlnpphhcnad' : 'ofmhmmhipihfilncknbacapjhdfhjnhn';
     const listName = reader ? 'Из Pontix · NL' : 'From Pontix · NL';
     const collections = { reads: 0, created: 0, added: 0 };
+    const fragmentId = randomUUID();
+    let fragmentCreated = false;
     const candidateId = 'gdc_fixture';
     let learning = false;
     let grant;
@@ -138,6 +140,10 @@ function fixtureServer(dir, reader=false) {
                 res.writeHead(204).end();
                 return;
             }
+            if (reader && url.pathname === '/api/platform/v1/entries/' + fragmentId) {
+                assert.ok(fragmentCreated && req.headers.authorization === 'Bearer ' + tokens.access_token);
+                return json({ item: { entry: { id: fragmentId, languageCode: 'nl', headword: 'een boek', content: { summary: { example: sentence } } } } });
+            }
             if (reader && url.pathname === '/api/platform/v1/entries/' + entryId) {
                 assert.equal(req.method, 'GET');
                 assert.ok(req.headers.authorization === 'Bearer ' + tokens.access_token);
@@ -180,6 +186,15 @@ function fixtureServer(dir, reader=false) {
             assert.ok(req.headers.authorization === 'Bearer ' + tokens.access_token, 'same fixture access token');
             if (url.pathname === '/api/platform/v1/lookup') {
                 calls.lookup++;
+                if (reader && body.query === 'een boek') {
+                    assert.equal(body.languageCode, 'nl');
+                    assert.ok(!body.contextText || body.contextText === sentence);
+                    return json({ items: fragmentCreated ? [{
+                        entry: { id: fragmentId, headword: 'een boek', languageCode: 'nl', content: { summary: { example: sentence } } },
+                        match: { relation: 'exact' }, availableActions: ['add-to-list'],
+                        listMemberships: collections.added === 2 ? [{ id: listId, kind: 'user' }] : [],
+                    }] : [] });
+                }
                 if (reader && body.query === phrase) {
                     const items = calls.saveDraft ? [{
                         entry: { id: copiedId, languageCode: 'nl', headword: phrase, content: { summary: { definition: draftDefinition } } },
@@ -212,6 +227,18 @@ function fixtureServer(dir, reader=false) {
                 return;
             }
             if (url.pathname === '/api/platform/v1/actions') {
+                if (reader && body.action === 'create-user-entry') {
+                    assert.deepEqual(body.entry, { headword: 'een boek', example: { source: sentence }, languageCode: 'nl' });
+                    assert.equal(fragmentCreated, false);
+                    fragmentCreated = true;
+                    return json({ ok: true, action: body.action, entryId: fragmentId });
+                }
+                if (reader && body.action === 'add-to-list' && body.entryId === fragmentId) {
+                    assert.equal(body.listId, listId);
+                    assert.ok(fragmentCreated);
+                    assert.equal(++collections.added, 2);
+                    return json({ ok: true, action: body.action, entryId: fragmentId, listId });
+                }
                 if (body.action === 'create-user-list') {
                     assert.deepEqual(body, { action: 'create-user-list', languageCode: 'nl', name: listName });
                     assert.equal(++collections.created, 1);
@@ -290,6 +317,7 @@ function fixtureServer(dir, reader=false) {
                         return json({
                             status: 'ready', translationPolicyVersion: 'platform-text-translation-v3',
                             targetLanguageCode: body.targetLanguageCode,
+                            translatorComment: body.targetLanguageCode === 'ru' ? 'Пояснение' : 'Explanation',
                             translatedText: (body.text === phrase ? 'phrase ' : 'word ') + body.targetLanguageCode,
                         });
                     }
@@ -297,7 +325,7 @@ function fixtureServer(dir, reader=false) {
                         assert.equal(body.contextText, longSentence);
                         assert.equal(body.format, undefined);
                         assert.ok(['ru', 'en'].includes(body.targetLanguageCode));
-                        return json({ status: 'ready', translatedText: 'long ' + body.targetLanguageCode });
+                        return json({ status: 'ready', translatedText: 'long ' + body.targetLanguageCode, translatorComment: body.targetLanguageCode === 'ru' ? 'Только здесь' : '' });
                     }
                     assert.ok([word, sentence].includes(body.text) && body.contextText===sentence);
                     const whole = body.text === sentence;
@@ -308,7 +336,7 @@ function fixtureServer(dir, reader=false) {
                     return json({format: body.format, source: 'nl', status: 'ready',
                         translations: body.targets.map(target => ({
                             target, segments: [{ text: whole ? (target === 'ru' ? 'Она читает новую книгу.' : 'She is reading a new book.') : (target === 'ru' ? 'книга' : 'book'), ids: [0] }],
-                            glosses: Array(count).fill('word'), note: 'context fixture',
+                            glosses: Array(count).fill('word'), note: 'In this passage “een boek” means a book.',
                         })),
                     });
                 }

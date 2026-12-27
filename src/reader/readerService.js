@@ -25,6 +25,7 @@ const allowed = {
     translate: ['provider', 'text', 'target', 'context', 'question'],
     add: ['ownerId', 'entryId', 'headword', 'sourceBinding', 'listId', 'learn'],
     generated: ['ownerId', 'headword', 'sourceBinding', 'draft', 'listId'],
+    createFragment: ['ownerId', 'headword', 'sourceBinding', 'example', 'translation'],
     create: ['ownerId', 'headword', 'sourceBinding', 'definition', 'notes', 'listId'],
     grade: ['ownerId', 'entryId', 'headword', 'sourceBinding', 'operation'],
 };
@@ -76,6 +77,19 @@ export function validReaderMessage(m, sender, id) {
             m.draft.headword === m.headword &&
             m.draft.languageCode === m.languageCode
         );
+    if (m.action === 'createFragment') {
+        if (m.headword.split(/\s+/u).length > 25) return false;
+        if (m.translation === undefined) return Boolean(bounded(m.example, 4000));
+        const tr = m.translation;
+        return Boolean(
+            m.example === undefined &&
+                tr &&
+                Object.keys(tr).length === 2 &&
+                lang(tr.languageCode) &&
+                tr.languageCode !== m.languageCode &&
+                bounded(tr.text, 2000),
+        );
+    }
     if (m.action === 'create')
         return Boolean(bounded(m.definition, 2000) && typeof m.notes === 'string' && m.notes.length <= 1500);
     if (!validUuid(m.entryId)) return false;
@@ -114,9 +128,10 @@ async function destination(params, m) {
         : fail('choose_list');
 }
 
+const createsEntry = (m) => ['create', 'createFragment', 'generated'].includes(m.action);
 async function checkEntry(params, m) {
     const search = { ...params, query: m.headword, languageCode: m.languageCode, includeTranslations: false };
-    if (m.action !== 'create' && m.action !== 'generated') return lookupPanelDictionary(search);
+    if (!createsEntry(m)) return lookupPanelDictionary(search);
     // The display projection skips malformed items. For creation, require a complete answer.
     const response = await performPlatformLookup(search);
     if (!response.success) return response;
@@ -175,6 +190,13 @@ async function recentEntry(params, m) {
                 text(content?.summary?.definitionTranslation) ||
                 text(content?.summary?.definition) ||
                 text(content?.headwordTranslation),
+            ...(content?.meanings?.[0]?.translations && {
+                translation: text(
+                    Object.values(content.meanings[0].translations).find(
+                        (value) => typeof value === 'string',
+                    ),
+                ),
+            }),
             example: text(content?.summary?.example),
         },
     };
@@ -198,7 +220,7 @@ async function apply(params, m) {
             clientEventId: crypto.randomUUID(),
         });
     }
-    const creating = m.action === 'create' || m.action === 'generated';
+    const creating = createsEntry(m);
     if (creating) {
         // A newly found form or an existing definition always sends the reader back to the matches.
         if (conflicts(before.result.items, headword)) return fail('existing_entry');
@@ -223,14 +245,22 @@ async function apply(params, m) {
                           entry: {
                               headword,
                               languageCode,
-                              definition: m.definition,
-                              ...(m.notes && { notes: m.notes }),
+                              ...(m.action === 'createFragment'
+                                  ? m.translation
+                                      ? {
+                                            translation: {
+                                                languageCode: m.translation.languageCode,
+                                                text: m.translation.text,
+                                            },
+                                        }
+                                      : { example: { source: m.example } }
+                                  : { definition: m.definition, ...(m.notes && { notes: m.notes }) }),
                           },
                       },
                       'create_entry_failed',
                   );
         if (!reply.success) return reply;
-        if ((m.action === 'create' && reply.result.ok !== true) || !validUuid(reply.result.entryId))
+        if ((m.action !== 'generated' && reply.result.ok !== true) || !validUuid(reply.result.entryId))
             return fail('refresh_entry');
         created = true;
         item = { entryId: reply.result.entryId };

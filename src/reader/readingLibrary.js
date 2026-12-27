@@ -92,8 +92,8 @@ export async function showLibrary({ open, reader, ownerId }) {
                     entry.append(el('p', 'Значение недоступно.'));
                     continue;
                 }
-                const { headword, definition, example } = result.result;
-                entry.append(el('strong', headword), el('p', definition || example || ''));
+                const { headword, definition, translation, example } = result.result;
+                entry.append(el('strong', headword), el('p', definition || translation || example || ''));
             }
             if (cursor < shown.length && list.isConnected && rev === version) list.append(more);
         }
@@ -103,7 +103,16 @@ export async function showLibrary({ open, reader, ownerId }) {
     await draw();
 }
 
-export async function chooseMeaning({ selection, ownerId, languageCode, reader, host, current, onSaved }) {
+export async function chooseMeaning({
+    selection,
+    ownerId,
+    languageCode,
+    reader,
+    host,
+    current,
+    onSaved,
+    onMissing,
+}) {
     const query = selection.selectedText.replace(/^[\s«“”"‘’(]+|[\s»“”"‘’).,;:!?]+$/gu, '');
     host.replaceChildren(el('small', 'Ищем значение…'));
     const matches = await reader('readingLookup', {
@@ -124,6 +133,21 @@ export async function chooseMeaning({ selection, ownerId, languageCode, reader, 
                 .map((item) => [item.entryId, item]),
         ).values(),
     ];
+    if (
+        !candidates.length &&
+        onMissing &&
+        !matches.result.items.some((item) => ['exact', 'inflection'].includes(item.matchRelation))
+    ) {
+        return onMissing({
+            host,
+            selection: { ...selection, selectedText: query },
+            languageCode,
+            ownerId,
+            reader,
+            current,
+            onSaved,
+        });
+    }
     host.replaceChildren(
         el(
             'p',

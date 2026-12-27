@@ -317,3 +317,71 @@
         font-size: 11px;
     }
 }
+.reading-home .word {
+    user-select: text;
+    -webkit-user-select: text;
+}
+.reading-home:has(.fragment-pop:not([hidden])) .phrase-gloss {
+    display: none;
+}
+.reading-home .other-note {
+    margin: 10px 0 0;
+}
+.reading-home .other-note summary {
+    padding: 0;
+    font-weight: 400;
+    cursor: pointer;
+}
+.fragment-pop {
+    position: fixed;
+    z-index: 6;
+    width: max-content;
+    max-width: min(310px, calc(100vw - 16px));
+    max-height: calc(100dvh - 16px);
+    overflow: auto;
+    padding: 3px;
+    background: var(--bg);
+    color: var(--fg);
+    box-shadow: 0 4px 20px #0002;
+    border: 1px solid var(--rule);
+    border-radius: 12px;
+}
+.fragment-pop #save-fragment {
+    font-weight: 450;
+    padding: 6px 11px;
+}
+.fragment-pop:has(.fragment-title) {
+    width: min(310px, calc(100vw - 16px));
+    padding: 13px 15px 15px;
+}
+.fragment-title {
+    display: flex;
+    align-items: start;
+    gap: 10px;
+    margin-bottom: 9px;
+}
+.fragment-title strong {
+    flex: 1;
+    font: 430 22px/1.26 var(--serif);
+}
+.fragment-title button {
+    color: var(--muted);
+    padding: 0 5px;
+    font: 400 20px/1.25 system-ui;
+}
+.fragment-pop p {
+    margin: 5px 0;
+}
+.fragment-pop textarea,
+.reading-home #dictionary textarea {
+    resize: vertical;
+    display: block;
+    margin: 6px 0;
+}
+.fragment-pop small,
+.reading-home #dictionary small {
+    display: block;
+}
+.reading-home #confirm-meaning {
+    margin-top: 10px;
+}

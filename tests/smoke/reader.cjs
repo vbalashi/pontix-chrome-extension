@@ -123,6 +123,19 @@ async function run() {
                 }),
             );
         }
+        if (process.env.READER_ACCESS_SMOKE) {
+            // Recover from the discontinued mode without deleting stored profiles.
+            await worker.evaluate(() =>
+                chrome.storage.local.set({
+                    readerPreferences: {
+                        active: 0,
+                        readingHome: false,
+                        profiles: [{ name: 'Custom', services: [['ru', 'memory']] }],
+                        sites: { 'https://example.test': true },
+                    },
+                }),
+            );
+        }
         const web = ctx.pages()[0];
         const helper = await ctx.newPage();
         await ctx.route(article, (route) =>
@@ -247,6 +260,16 @@ async function run() {
                     ),
                 );
             }
+            assert.ok(
+                await worker.evaluate(async () => {
+                    const { readerPreferences: p } = await chrome.storage.local.get('readerPreferences');
+                    return (
+                        p.readingHome === true &&
+                        p.profiles[0].name === 'Custom' &&
+                        Object.keys(p.sites).length === 0
+                    );
+                }),
+            );
             await click('my-languages');
             await clickSelector('.favorite-languages input[value=fr]');
             await click('profiles');
@@ -365,6 +388,11 @@ async function run() {
                     "Array.from(document.querySelectorAll('.translated'), node => node.innerText).join(',') === 'long en,long ru'",
                 ),
             );
+            assert.ok(
+                await panel.evaluate(
+                    `!!document.querySelector('.translation[data-target=ru] .other-note:not([open]) .reading-note') && !document.body.innerText.includes('Только здесь')`,
+                ),
+            );
             await click('sentence-toggle');
             assert.ok(
                 await panel.evaluate(
@@ -383,6 +411,23 @@ async function run() {
                 );
             await rows('phrase en,phrase ru');
             assert.equal(fixture.calls.translate, 4);
+            for (const lang of ['en', 'ru']) {
+                assert.ok(
+                    await panel.evaluate(
+                        `document.querySelectorAll('.reading-note').length===1 && document.querySelector('.reading-note').lang==='${lang}'`,
+                    ),
+                );
+                await click('profiles');
+                await clickSelector('.reading-language button:not([hidden])');
+                await click('profiles');
+            }
+            assert.equal(fixture.calls.translate, 4);
+            await click('save-meaning');
+            await until('exact translation preview', () =>
+                panel.evaluate("document.querySelector('#dictionary textarea')?.value==='phrase en'"),
+            );
+            assert.equal(fixture.calls.translate, 4);
+            assert.equal(fixture.collections.added, 0);
             await clickSelector('#selection .word:last-of-type');
             await rows('word en,word ru');
             await click('back-phrase');
@@ -416,12 +461,57 @@ async function run() {
             await click('follow-site');
             await click('follow-site');
             assert.equal(fixture.calls.translate, 8);
-            assert.equal(fixture.calls.lookup, 0);
+            assert.equal(fixture.calls.lookup, 1);
             assert.equal(fixture.collections.added, 0);
             await click('save-meaning');
             await clickSelector('.reading-choice');
             await until('one explicit save', () => fixture.collections.added === 1);
+            await click('sentence-toggle');
+            const selectNote = async () => {
+                await panel.evaluate(`(()=>{
+                    const node=document.querySelector('.reading-note').firstChild;
+                    const start=node.data.indexOf('een boek');
+                    document.getSelection().setBaseAndExtent(node,start,node,start+8);
+                })()`);
+                await until('fragment button', () =>
+                    panel.evaluate("!!document.getElementById('save-fragment')"),
+                );
+            };
+            const before = fixture.calls.lookup;
+            await selectNote();
+            assert.equal(fixture.calls.lookup, before);
+            await click('save-fragment');
+            await until('fragment preview', () =>
+                panel.evaluate(
+                    "document.querySelector('.fragment-pop textarea')?.value===" + JSON.stringify(sentence),
+                ),
+            );
+            assert.equal(fixture.collections.added, 1);
+            await click('confirm-meaning');
+            await until('new personal meaning', () =>
+                panel.evaluate(
+                    "document.querySelector('.fragment-pop').innerText.includes('Сохранено в 2000nl')",
+                ),
+            );
+            assert.equal(fixture.collections.added, 2);
+            await clickSelector('.fragment-title button');
+            await selectNote();
+            await click('save-fragment');
+            await clickSelector('.fragment-pop .reading-choice');
+            await until('same saved meaning', () =>
+                panel.evaluate("document.querySelector('.fragment-pop').innerText.includes('уже в 2000nl')"),
+            );
+            assert.equal(fixture.collections.added, 2);
+            await clickSelector('.fragment-title button');
+            await click('sentence-toggle');
+            assert.equal(fixture.calls.translate, 8);
+            console.log(
+                'PASS first-language notes, quote from comment, personal entry, duplicate prevention',
+            );
             await click('settings');
+            assert.ok(
+                await panel.evaluate("!document.body.innerText.includes('Вернуть личные переводчики')"),
+            );
             await click('recent');
             await until('local list', () =>
                 panel.evaluate("!!document.querySelector('.reading-entry strong')"),
@@ -457,8 +547,10 @@ async function run() {
             });
             const child = web.frameLocator('iframe');
             await child.locator('b').dblclick();
+            await until('Calibre toolbar focus', () =>
+                web.evaluate(() => document.activeElement.id === 'book-selection-bar-overlay'),
+            );
             await web.waitForTimeout(350);
-            assert.equal(await web.evaluate(() => document.activeElement.id), 'book-selection-bar-overlay');
             assert.ok(await panel.evaluate("document.querySelector('#selection').textContent!=='boek'"));
             await web.locator('iframe').evaluate((f) => (f.id = 'read-book-iframe-1'));
             for (const [tag, text] of [

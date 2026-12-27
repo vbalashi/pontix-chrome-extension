@@ -76,6 +76,8 @@ test.each([
     'access',
     'concurrency',
     'conflicts',
+    'fragment',
+    'withTranslation',
     'unavailable',
     'existing',
     'create',

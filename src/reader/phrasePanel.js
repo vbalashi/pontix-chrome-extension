@@ -1,6 +1,34 @@
 // One selection, one ephemeral response. Hover, word navigation and return are local.
 import { button, el } from './readerSettings.js';
 
+// One visible explanation follows the first target, independent of response
+// order. A secondary-only note remains available without another translation.
+export function syncNotes(host, targets, getNote) {
+    const notes = targets.map((target) => getNote(target)?.trim());
+    const index = notes.findIndex(Boolean);
+    for (const block of host.querySelectorAll('.translation')) {
+        const target = block.dataset.target;
+        const old = block.querySelector('.reading-note');
+        if (targets[index] !== target) {
+            (old?.closest('details') || old)?.remove();
+            continue;
+        }
+        const collapsed = index > 0;
+        if (old && old.textContent === notes[index] && !!old.closest('details') === collapsed) continue;
+        (old?.closest('details') || old)?.remove();
+        const note = el('p', notes[index], 'muted reading-note');
+        note.lang = target;
+        note.dir = 'auto';
+        const body = block.lastElementChild;
+        if (!index) body.append(note);
+        else {
+            const more = el('details', '', 'other-note');
+            more.append(el('summary', 'Пояснение · ' + target.toUpperCase()), note);
+            body.append(more);
+        }
+    }
+}
+
 export function renderPhrase({
     host,
     heading,
@@ -75,10 +103,14 @@ export function renderPhrase({
         const term = child ? words[id][0] : text;
         if (child) {
             heading.append(term);
-            const back = button('← К фразе', () => {
-                draw();
-                heading.querySelectorAll('.word')[id]?.focus({ preventScroll: true });
-            }, 'muted');
+            const back = button(
+                '← К фразе',
+                () => {
+                    draw();
+                    heading.querySelectorAll('.word')[id]?.focus({ preventScroll: true });
+                },
+                'muted',
+            );
             tools.append(back);
             back.focus({ preventScroll: true });
         } else {
@@ -115,11 +147,16 @@ export function renderPhrase({
                     translation.append(node);
                 }
             body.append(translation);
-            if (!child && row.note && (!onView || row === translations[0]))
-                body.append(el('p', row.note, 'muted'));
+            if (!child && row.note && !onView) body.append(el('p', row.note, 'muted'));
             block.append(el('span', row.target.toUpperCase(), 'tag'), body);
             host.append(block);
         }
+        if (onView && !child)
+            syncNotes(
+                host,
+                translations.map((r) => r.target),
+                (target) => translations.find((r) => r.target === target)?.note,
+            );
         if (lookup) {
             const save = button(
                 'Выбрать значение для сохранения',

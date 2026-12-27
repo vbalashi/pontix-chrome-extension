@@ -1,6 +1,7 @@
 import { icon, themePicker, editLanguages, pasteText } from './readingControls.js';
 import { button, el, languages } from './readerSettings.js';
-import { renderPhrase } from './phrasePanel.js';
+import { watchFragments, fragmentSource, offerPersonalMeaning } from './readingFragment.js';
+import { renderPhrase, syncNotes } from './phrasePanel.js';
 import {
     selectionLanguage,
     accessScope,
@@ -112,9 +113,7 @@ export async function startReading({ command, reader, session, open, home, state
             const first = el('small', 'Первым');
             const move = button('↑', () => {
                 targets = [code, ...targets.filter((c) => c !== code)];
-                const existing = panel.querySelector('[data-target="' + code + '"]');
-                if (aligned && account() && permitted) renderTranslations();
-                else if (existing) panel.prepend(existing);
+                if (permitted && !$('reading').hidden) renderTranslations();
                 check.focus({ preventScroll: true });
                 refresh();
                 persist();
@@ -221,15 +220,6 @@ export async function startReading({ command, reader, session, open, home, state
                 persist();
             }),
         );
-        if (state.readingHome === true)
-            menu.append(
-                button('Вернуть личные переводчики', async () => {
-                    await chrome.storage.local.set({
-                        readerPreferences: { ...state, readingHome: false, sites: {} },
-                    });
-                    location.reload();
-                }),
-            );
         if (account())
             menu.append(
                 button('Выйти из 2000nl', () => {
@@ -300,6 +290,7 @@ export async function startReading({ command, reader, session, open, home, state
     }
 
     function display(view) {
+        closeFragment();
         controls.replaceChildren();
         aligned = view?.aligned;
         child = view?.child;
@@ -434,29 +425,73 @@ export async function startReading({ command, reader, session, open, home, state
             );
     }
 
-    async function choose(term = selection.selectedText, source) {
+    const closeFragment = watchFragments(
+        () => permitted && account() && selection.sourceBinding && !$('reading').hidden && !busy,
+        (fragment) => choose(fragment.term, undefined, fragment),
+    );
+    // A word gloss, an explanation or a translation of the surrounding
+    // sentence is not an exact translation of a newly selected fragment.
+    function exactTranslation(term, source) {
+        if (source === 'auto' || term !== selection.selectedText.trim()) return;
+        const languageCode = targets.find((t) => t !== source);
+        if (!languageCode) return;
+        const row = aligned?.translations.find((r) => r.target === languageCode);
+        const text = (
+            row
+                ? row.segments.map((s) => s.text).join('')
+                : plainResults.get(languageCode)?.result?.translatedText
+        )?.trim();
+        if (text && text.length <= 2000 && text !== term) return { languageCode, text };
+    }
+    async function choose(term = selection.selectedText, source, fragment) {
         const rev = revision,
             id = account(),
-            slot = el('div');
+            slot = fragment?.slot || el('div');
         if (!permitted || !id || !selection.sourceBinding) return;
-        details.replaceChildren(slot);
+        if (!fragment) {
+            details.replaceChildren(slot);
+            if (term !== selection.selectedText) details.prepend(el('strong', term));
+        }
         const current = () => rev === revision && slot.isConnected && account() === id;
-        const languageCode = source || (await detected);
+        const known = source || aligned?.source || (await detected);
         if (!current()) return;
+        const languageCode = fragment ? await fragmentSource(fragment, selection, known) : known || 'auto';
+        if (!current()) return;
+        const context =
+            fragment &&
+            (fragment.place === 'translation' ||
+                (fragment.place === 'note' && fragment.language === languageCode && known !== languageCode))
+                ? fragment.context
+                : selection.sentence;
         await chooseMeaning({
-            selection: { ...selection, selectedText: term },
+            selection: { ...selection, selectedText: term, sentence: context },
             host: slot,
             ownerId: id,
             reader,
             languageCode,
             current,
+            onMissing: (args) =>
+                offerPersonalMeaning({
+                    ...args,
+                    translation: exactTranslation(args.selection.selectedText, languageCode),
+                }),
             onSaved: (result) => {
-                details.replaceChildren(
+                slot.replaceChildren(
                     el('p', result.already ? 'Это значение уже в 2000nl.' : 'Сохранено в 2000nl.', 'muted'),
                 );
-                if (result.recentFailed)
-                    details.append(el('p', 'Браузер не смог запомнить дату сохранения.'));
-                else details.append(button('Мои слова и фразы', library, 'muted'));
+                if (result.recentFailed) slot.append(el('p', 'Браузер не смог запомнить дату сохранения.'));
+                else
+                    slot.append(
+                        button(
+                            'Мои слова и фразы',
+                            () => {
+                                closeFragment();
+                                library();
+                            },
+                            'muted',
+                        ),
+                    );
+                if (fragment) return;
                 const save = $('save-meaning');
                 if (save) {
                     save.textContent = 'Сохранено';
@@ -551,7 +586,10 @@ export async function startReading({ command, reader, session, open, home, state
             context: input.sentence || input.selectedText,
             result,
             initialWord: child,
-            clear: () => details.replaceChildren(),
+            clear: () => {
+                closeFragment();
+                details.replaceChildren();
+            },
             onView: (term, source, id) => {
                 child = id;
                 $('selection').classList.toggle('long', term.length > 55);
@@ -565,6 +603,7 @@ export async function startReading({ command, reader, session, open, home, state
         });
     }
     function renderTranslations(saveAfter = false, plain = false) {
+        closeFragment();
         if (plain) plainMode = true;
         if (account() && !plainMode) return alignedView(account(), saveAfter);
         if (panel.dataset.revision !== String(revision)) {
@@ -582,8 +621,14 @@ export async function startReading({ command, reader, session, open, home, state
             id = account(),
             input = selection;
         for (const node of [...panel.children]) if (!targets.includes(node.dataset.target)) node.remove();
+        const updateNotes = () =>
+            syncNotes(panel, targets, (code) => plainResults.get(code)?.result?.translatorComment);
         for (const target of targets) {
-            if ([...panel.children].some((el) => el.dataset.target === target)) continue;
+            const existing = [...panel.children].find((el) => el.dataset.target === target);
+            if (existing) {
+                panel.append(existing);
+                continue;
+            }
             const row = el('section', '', 'translation'),
                 body = el('div');
             row.dataset.target = target;
@@ -627,11 +672,11 @@ export async function startReading({ command, reader, session, open, home, state
                 translated.lang = target;
                 translated.dir = 'auto';
                 body.replaceChildren(translated);
-                const note = reply.result.translatorComment;
-                if (note) body.append(el('p', note, 'muted'));
+                updateNotes();
             }
             load();
         }
+        updateNotes();
     }
 
     $('profiles').onclick = languageMenu;

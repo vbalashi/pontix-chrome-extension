@@ -177,7 +177,16 @@ Chrome storage namespace in the same profile. See the
   trigger plain fallback. Only reader-v1 deployments guarantee the new 30-day
   cache policy. The open panel retains only the current selection and its views.
   `readingLibrary.js` projects local addition receipts and offers existing
-  meanings only after explicit intent. The standard smoke uses a personalized
+  meanings only after explicit intent. `readingFragment.js` handles panel text
+  ranges. Selecting text makes no requests. The explicit save preview uses
+  dictionary lookup and the current page binding as a freshness guard. It
+  never asserts that a reconstructed expression has a literal page offset.
+  On confirmed creation, the platform receives a headword and either an
+  original example or a language-tagged translation of that exact selection.
+  Neither an enclosing translation nor an explanatory note is a definition.
+  The worker rechecks exact matches and forms before writing. This path
+  never starts learning or writes to the translation cache.
+  The standard smoke uses a personalized
   profile. Set `READER_ACCESS_SMOKE=1` for the default panel and
   `READER_PHRASE_SMOKE=1` for the personal structured-response path.
 - `reader.js`, `readerSettings.js`, `readerDictionary.js` and `readerRecent.js`
