@@ -644,6 +644,60 @@
       width: 13px;
     }
   }
+  #px-reading .date-line {
+    display: flex;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  #px-reading .date-line > * {
+    font: 14px var(--body);
+    color: var(--ink);
+    background: var(--panel);
+    padding: 7px;
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  #px-reading .group-date {
+    color: var(--second);
+    font-size: 13px;
+    font-weight: 500;
+    margin: 20px 0 7px;
+  }
+  #px-reading .follow {
+    display: flex;
+    gap: 10px;
+    font: 14px/1.45 var(--body);
+    align-items: flex-start;
+    margin: 18px 0 22px;
+  }
+  #px-reading .follow input {
+    appearance: auto;
+    accent-color: var(--ink);
+    width: 16px;
+    height: 16px;
+    flex: none;
+    margin: 2px 0;
+  }
+  #px-reading .handoff {
+    color: var(--second);
+    font-size: 15px;
+    margin-top: 12px;
+  }
+  #px-reading #px-detail .login {
+    margin-left: 14px;
+    font-size: 14px;
+  }
+  #px-reading #px-detail > .quiet {
+    margin-right: 8px;
+  }
+  #px-reading #px-detail > .lead {
+    min-height: 0;
+  }
+  #px-reading .guest .lead {
+    min-height: 84px;
+  }
 </style>
 <script>
   (() => {
@@ -1276,12 +1330,15 @@
       theme = '',
       targets = ['ru', 'en'],
       saved = new Map(),
-      sessionGrant = false;
+      sessionGrant = false,
+      connected = false,
+      ready = false;
+    const libraryName = 'Мои слова и фразы';
     const today = (d = new Date()) =>
       [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join(
         '-',
       );
-    const collection = (r) => 'Из Pontix · ' + r.lang.toUpperCase();
+
     function remember() {
       const host = window.openai;
       if (host?.setWidgetState)
@@ -1295,6 +1352,10 @@
       if (Array.isArray(m.targets) && m.targets.length && m.targets.every((t) => Object.hasOwn(names, t)))
         targets = [...new Set(m.targets)];
       theme = ['light', 'dark'].includes(m.theme) ? m.theme : '';
+      if (!connected) {
+        targets = targets.filter((t) => t !== 'own');
+        if (!targets.length) targets = ['ru'];
+      }
       if (Array.isArray(data.privateContent?.saved))
         saved = new Map(
           data.privateContent.saved.filter(
@@ -1329,6 +1390,15 @@
       menu = '';
     }
     function read(next) {
+      ready = !!(
+        (next === focus && ready) ||
+        next.fromList ||
+        next.chosen ||
+        next.parent ||
+        focus?.parent === next ||
+        next.manual ||
+        (sessionGrant && next.line != null)
+      );
       clearMenu();
       sheet = '';
       detail = '';
@@ -1397,7 +1467,8 @@
       if (justDragged || selectRange()) return;
       const [i, j] = (e.target.dataset.word || '').split('-').map(Number);
       if (j != null) {
-        if (focus.line === i && focus.a !== focus.b && j >= focus.a && j <= focus.b) openWord(j - focus.a);
+        if (connected && ready && focus.line === i && focus.a !== focus.b && j >= focus.a && j <= focus.b)
+          openWord(j - focus.a);
         else read(fromLine(i, j, j));
       }
     });
@@ -1596,7 +1667,7 @@
       return { child, word, item: found.length === 1 ? found[0] : null };
     }
     function preview(node, j, ids = [j]) {
-      if (menu || sheet || !active || !node.isConnected) return;
+      if (!connected || !ready || menu || sheet || !active || !node.isConnected) return;
       const { item } = entryFor(j);
       if (!item) return;
       dismiss();
@@ -1679,7 +1750,7 @@
         list = parts(focus.text);
       let at = 0;
       if (focus.text.length > 23) h.classList.add('long');
-      if (list.length < 2 || focus.hits) h.textContent = focus.text;
+      if (!connected || !ready || list.length < 2 || focus.hits) h.textContent = focus.text;
       else {
         for (const [j, m] of list.entries()) {
           const b = btn(m[0], () => openWord(j), 'token');
@@ -1705,6 +1776,15 @@
     function answer() {
       dismiss();
       header();
+      if (!ready && !focus.hits) {
+        active = null;
+        $('back').replaceChildren();
+        $('answer').replaceChildren(heading());
+        $('actions').hidden = true;
+        $('detail').replaceChildren();
+        consent($('detail'), false);
+        return;
+      }
       const parent = focus.parent;
       $('back').replaceChildren();
       if (parent) $('back').append(btn('К фразе', () => read(parent), 'quiet', 'back'));
@@ -1727,6 +1807,7 @@
           : resolve(focus.text, focus.sentence || '');
       active = results.length === 1 ? results[0] : null;
       const out = $('answer');
+      out.classList.toggle('guest', !connected);
       out.replaceChildren(heading());
       $('actions').replaceChildren();
       $('detail').replaceChildren();
@@ -1754,20 +1835,20 @@
       if (!active) {
         out.append(
           el('p', 'sense', 'На устройстве нет такого значения.'),
-          btn('Перевести онлайн', () => privacy(true), 'quiet', 'next'),
+
           btn('Изменить текст', () => manual(focus.text), 'quiet', 'paste'),
         );
         return;
       }
       const used = new Set();
       for (const target of targets) {
-        const k = target === active.lang ? 'own' : target;
+        const k = connected && target === active.lang ? 'own' : target;
         if (used.has(k)) continue;
         used.add(k);
         const primary = used.size === 1;
         const row = el('div', 'result' + (primary ? ' lead' : ''));
         const code = k === 'own' ? active.lang : k;
-        let str = active[k],
+        let str = !connected && k === active.lang ? focus.text : active[k],
           why = active.why;
         if (norm(focus.text) === 'hun adres')
           str = { ru: 'их адрес', en: 'their address', de: 'ihre Adresse', fr: 'leur adresse' }[k] || str;
@@ -1798,16 +1879,23 @@
           why = 'Met de makelaar значит «с посредником». Для сделки он сводит продавца с покупателем.';
         const content = el('div'),
           meaning = el('div', 'meaning', str);
-        if (active.aligned) renderUnits(meaning, active.aligned[k]);
+        if (connected && active.aligned) renderUnits(meaning, active.aligned[k]);
         meaning.lang = code;
         content.append(meaning);
-        if (k === 'ru' && why) content.append(el('div', 'sense', why));
+        if (connected && k === 'ru' && why) content.append(el('div', 'sense', why));
         row.append(el('div', 'label', code.toUpperCase()), content);
         out.append(row);
       }
       actions();
     }
     function actions() {
+      if (!connected) {
+        $('actions').replaceChildren(
+          btn('Сохранить', () => connect(true), 'action solid', 'bookmark'),
+          btn('С пояснением', () => connect(false), 'quiet', 'next'),
+        );
+        return;
+      }
       const kept = saved.has(active.key);
       const b = btn(
         kept ? 'Сохранено' : 'Сохранить',
@@ -1840,9 +1928,10 @@
       area.replaceChildren();
       if (detail === 'kept') {
         area.append(
-          btn(collection(active), () => listPage(active.lang), 'quiet', 'bookmark'),
+          el('p', 'muted', 'Сохранено в 2000NL'),
+          btn(libraryName, () => listPage(), 'quiet', 'bookmark'),
           btn(
-            'Убрать',
+            'Отменить',
             () => {
               saved.delete(active.key);
               detail = '';
@@ -1897,6 +1986,7 @@
       p.append(el('div', 'caption', 'Показывать в ответе'));
 
       for (const k of order) {
+        if (!connected && k === 'own') continue;
         const row = el('div', 'checkline'),
           label = el('label'),
           input = el('input');
@@ -1939,10 +2029,24 @@
     function options() {
       const p = popup('options', 'Меню Pontix');
       p.append(
-        btn('Сохранённое', () => listPage(), 'option', 'bookmark'),
+        connected
+          ? btn(libraryName, () => listPage(), 'option', 'bookmark')
+          : btn('Войти в 2000NL', () => connect(false), 'option', 'next'),
         btn('Вставить текст', () => manual(), 'option', 'paste'),
         el('div', 'sep'),
-        btn('Перевод на этом сайте', () => privacy(false), 'option', 'shield'),
+        ...(sessionGrant
+          ? [
+              btn(
+                'Остановить автоперевод',
+                () => {
+                  sessionGrant = false;
+                  clearMenu();
+                },
+                'option',
+                'shield',
+              ),
+            ]
+          : []),
         btn(
           isDark() ? 'Дневная тема' : 'Ночная тема',
           () => {
@@ -1953,6 +2057,25 @@
           },
           'option',
           isDark() ? 'sun' : 'moon',
+        ),
+        ...(connected ? [btn('Выйти из 2000NL', signOut, 'option', 'next')] : []),
+      );
+    }
+    function signOut() {
+      const p = page('Выйти из 2000NL?');
+      p.append(
+        el('p', '', 'Слова останутся в аккаунте. После выхода будет доступен обычный перевод.'),
+        btn(
+          'Выйти',
+          () => {
+            connected = false;
+            ready = false;
+            sessionGrant = false;
+            targets = targets.filter((t) => t !== 'own');
+            if (!targets.length) targets = ['ru'];
+            read(fromLine(1, 6, 13));
+          },
+          'action',
         ),
       );
     }
@@ -1968,68 +2091,65 @@
       );
       return node;
     }
-    function listPage(lang = '', date = '') {
-      const p = page('Сохранённое'),
-        select = el('select'),
-        cal = el('input'),
+    function listPage() {
+      const p = page(libraryName),
         list = el('div');
-      const field = (title, e) => {
-        const label = el('label', 'field', title);
-        label.append(e);
-        return label;
-      };
-      select.add(new Option('Все коллекции', ''));
-      for (const code of languages)
-        if (code === lang || [...saved.keys()].some((key) => records.get(key).lang === code))
-          select.add(new Option(collection({ lang: code }), code));
-      select.value = lang;
-      cal.type = 'date';
-      cal.value = date;
-      cal.max = today();
+      p.append(
+        el('p', 'muted', 'Слова хранятся в 2000NL. Здесь видны недавние сохранения из этого браузера.'),
+      );
+      if (!saved.size) {
+        p.append(el('p', '', 'Нажмите «Сохранить» под переводом, и слово появится здесь.'));
+        return;
+      }
+      const line = el('div', 'date-line'),
+        period = el('select'),
+        date = el('input');
+      period.setAttribute('aria-label', 'Когда сохранили');
+      for (const [key, name] of [
+        ['all', 'За всё время'],
+        ['today', 'Сегодня'],
+        ['week', 'За 7 дней'],
+        ['day', 'Выбрать день…'],
+      ])
+        period.add(new Option(name, key));
+      date.type = 'date';
+      date.max = date.value = today();
+      date.setAttribute('aria-label', 'День сохранения');
+      line.append(period, date);
+      p.append(line, list);
       function fill() {
+        date.hidden = period.value !== 'day';
+        const start = new Date();
+        start.setDate(start.getDate() - 6);
         list.replaceChildren();
+        let last = '';
         for (const [key, d] of [...saved].reverse()) {
+          if (
+            (period.value === 'today' && d !== today()) ||
+            (period.value === 'week' && d < today(start)) ||
+            (period.value === 'day' && d !== date.value)
+          )
+            continue;
+          if (last !== d) {
+            last = d;
+            list.append(
+              el(
+                'h4',
+                'group-date',
+                d === today()
+                  ? 'Сегодня'
+                  : new Date(d + 'T12:00:00').toLocaleDateString('ru-RU', { dateStyle: 'long' }),
+              ),
+            );
+          }
           const r = records.get(key);
-          if ((select.value && r.lang !== select.value) || (cal.value && d !== cal.value)) continue;
-          const b = btn(
-            r.head + ' · ' + r.ru,
-            () => read({ text: r.head, chosen: r.key, fromList: true }),
-            'item',
-          );
-          b.append(el('small', '', collection(r) + '  ·  ' + d.split('-').reverse().join('.')));
+          const b = btn(r.head, () => read({ text: r.head, chosen: r.key, fromList: true }), 'item');
+          b.append(el('small', '', r.ru));
           list.append(b);
         }
-        if (!list.children.length)
-          list.append(
-            el(
-              'p',
-              'sense',
-              saved.size ? 'За эту дату ничего нет.' : 'Здесь появятся значения, которые вы сохраните.',
-            ),
-          );
+        if (!list.children.length) list.append(el('p', 'sense', 'За это время ничего не сохранено.'));
       }
-      select.onchange = cal.oninput = fill;
-      p.append(
-        field('Коллекция', select),
-        field('Дата добавления', cal),
-        btn(
-          'Сегодня',
-          () => {
-            cal.value = today();
-            fill();
-          },
-          'quiet',
-        ),
-        btn(
-          'За всё время',
-          () => {
-            cal.value = '';
-            fill();
-          },
-          'quiet',
-        ),
-        list,
-      );
+      period.onchange = date.oninput = fill;
       fill();
     }
     function manual(value = '') {
@@ -2046,7 +2166,7 @@
         'Показать смысл',
         () => {
           const value = input.value.trim();
-          if (norm(value)) read({ text: value, sentence: value });
+          if (norm(value)) read({ text: value, sentence: value, manual: true });
         },
         'action solid',
       );
@@ -2063,69 +2183,48 @@
       );
       input.focus({ preventScroll: true });
     }
-    function unavailable(p) {
-      p.append(
-        el('p', 'sense', 'В примере нет онлайн-перевода. Текст остался на устройстве.'),
-        btn('Изменить текст', () => manual(focus.text), 'quiet', 'paste'),
+    function consent(host, signingIn, saving = false) {
+      const guest = !connected && !signingIn;
+      const copy = guest
+        ? 'Google получит только выделенный текст.'
+        : '2000NL получит выделение и предложение, чтобы учесть смысл.';
+      const opt = el('label', 'follow'),
+        box = el('input');
+      box.type = 'checkbox';
+      opt.append(box, el('span', '', 'Переводить следующие выделения на gutenberg.org, пока открыта панель'));
+      const run = btn(
+        signingIn ? 'Попробовать с 2000NL' : 'Перевести',
+        () => {
+          if (signingIn) {
+            connected = true;
+            sessionGrant = false;
+          }
+          sessionGrant = box.checked && focus.line != null;
+          ready = true;
+          read(focus);
+          if (saving && active && !saved.has(active.key)) {
+            $('detail').append(el('p', 'muted', 'Теперь можно сохранить это значение в 2000NL.'));
+          }
+        },
+        'action solid',
       );
+      host.append(el('p', 'handoff', copy));
+      if (focus.line != null) host.append(opt);
+      host.append(run);
+      if (guest) host.append(btn('Войти в 2000NL', () => connect(false), 'quiet login'));
     }
-    function privacy(request) {
-      if (request && focus.line == null) {
-        const node = page('Перевести онлайн?');
-        node.append(
-          el(
-            'p',
-            '',
-            'Для перевода 2000NL получит только вставленный фрагмент. Разрешение действует один раз.',
-          ),
-          el('p', 'muted', 'В этом примере отправка имитируется. Ничего не покинет устройство.'),
-          btn(
-            'Перевести один раз',
-            () => {
-              read(focus);
-              $('answer').replaceChildren(heading());
-              unavailable($('answer'));
-            },
-            'action',
-          ),
-          btn('Отмена', () => read(focus), 'action solid'),
-        );
-        return;
-      }
-      const p = page('Перевод на этом сайте');
+    function connect(saving) {
+      const p = page(saving ? 'Сохранить в 2000NL' : 'Читать с 2000NL');
       p.append(
-        el('p', '', 'www.gutenberg.org'),
         el(
           'p',
           '',
-          'Если на устройстве нет ответа, 2000NL получит выделение и одно предложение. Только с этого сайта, пока открыта панель.',
+          saving
+            ? 'Сохранённые слова и фразы будут доступны в вашем аккаунте.'
+            : 'Узнавайте, почему слово переведено именно так, и сохраняйте нужные значения в личный словарь.',
         ),
-        el('p', 'muted', 'В этом примере отправка имитируется. Данные не покидают устройство.'),
       );
-      if (sessionGrant)
-        p.append(
-          btn(
-            'Отключить перевод онлайн',
-            () => {
-              sessionGrant = false;
-              privacy(false);
-            },
-            'action solid',
-          ),
-        );
-      else {
-        p.append(
-          btn(
-            'Разрешить до закрытия панели',
-            () => {
-              sessionGrant = true;
-              privacy(false);
-            },
-            'action',
-          ),
-          btn('Только на устройстве', () => read(focus), 'action solid'),
-        );
-      }
+      consent(p, true, saving);
     }
     $('lang').onclick = () => (menu === 'languages' ? clearMenu() : langs());
     $('menu').onclick = () => (menu === 'options' ? clearMenu() : options());

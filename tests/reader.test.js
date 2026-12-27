@@ -65,6 +65,7 @@ test.each([
     'sender',
     'provider',
     'phrase',
+    'access',
     'concurrency',
     'conflicts',
     'unavailable',

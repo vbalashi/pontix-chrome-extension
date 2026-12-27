@@ -76,6 +76,16 @@ def exercise(browser, path):
         assert translated() == ["их", "their"]
         button("К фразе").click()
 
+    assert not translated()
+    assert "Google" in loc("#px-read").inner_text()
+    loc(".follow input").check()
+    button("Перевести").click()
+    assert len(translated()) == 2 and not loc("#px-answer .token").count()
+    capture("guest")
+    button("С пояснением").click()
+    assert not loc("#px-page .follow input").is_checked()
+    loc("#px-page .follow input").check()
+    button("Попробовать с 2000NL").click()
     assert translated() == [
         "но их адрес вам знать незачем",
         "but you need not know their address",
@@ -123,14 +133,15 @@ def exercise(browser, path):
     assert_result("встретил")
     assert loc("#px-answer .meaning").last.text_content() == "Saw someone in person."
     button("Сохранить").click()
-    button("Из Pontix · EN").click()
-    assert loc(".item").count() == 1
-    loc("select").select_option("")
-    button("Сегодня").click()
+    button("Мои слова и фразы").click()
     assert loc(".item").count() == 2
+    assert not loc("input[type=date]").is_visible()
+    loc("select").select_option("today")
+    assert loc(".item").count() == 2
+    loc("select").select_option("day")
     loc("input[type=date]").fill("2001-01-01")
     assert loc(".item").count() == 0
-    button("За всё время").click()
+    loc("select").select_option("all")
     assert loc(".item").count() == 2
     button("К чтению").click()
     word(4, 1).click()
@@ -150,8 +161,8 @@ def exercise(browser, path):
     loc("#px-answer .item").last.click()
     assert_result("риелтор")
     button("Сохранить").click()
-    button("Из Pontix · NL").click()
-    assert loc(".item").count() == 2
+    button("Мои слова и фразы").click()
+    assert loc(".item").count() == 3
     button("К чтению").click()
     word(0, 2).click()
     assert button("Сохранено").is_visible()
@@ -169,10 +180,11 @@ def exercise(browser, path):
     loc("#px-lang").click()
     assert_result("с")
     loc("#px-menu").click()
-    button("Перевод на этом сайте").click()
-    button("Разрешить до закрытия панели").click()
-    button("Отключить перевод онлайн").click()
-    button("Только на устройстве").click()
+    button("Остановить автоперевод").click()
+    word(2, 2).click()
+    assert not translated()
+    loc("#px-read .follow input").check()
+    button("Перевести").click()
     assert_result("с")
     for s in loc("article [data-word]").all():
         s.click()
@@ -232,6 +244,16 @@ def exercise(browser, path):
     }return {count,fails}
     }""")
     assert coverage == {"count": 203, "fails": []}, coverage
+    loc("#px-menu").click()
+    button("Выйти из 2000NL").click()
+    button("Выйти").click()
+    assert not translated()
+    button("Перевести").click()
+    button("Сохранить").click()
+    assert button("Попробовать с 2000NL").is_visible()
+    button("К чтению").click()
+    word(2, 2).click()
+    assert not translated()
     assert not errors and not requests, (errors, requests)
     context.close()
 

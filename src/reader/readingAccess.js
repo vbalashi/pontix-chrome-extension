@@ -1,0 +1,59 @@
+// Access is scoped to the open panel, sending account, destination and origin.
+// No site or selected text is persisted. A new selection cannot inherit a one-off click.
+export function accessScope(selection, session) {
+    if (selection.manual || selection.explicitExcerpt || !selection.url) return null;
+    try {
+        const url = new URL(selection.url);
+        if (!['http:', 'https:'].includes(url.protocol)) return null;
+        if (session.connected && !session.user?.id) return null;
+        return {
+            host: url.host,
+            key: JSON.stringify([
+                url.origin,
+                session.connected ? 'platform' : 'google',
+                session.connected ? session.user.id : null,
+            ]),
+        };
+    } catch {
+        return null;
+    }
+}
+
+export async function selectionLanguage({ selectedText, sentence, sourceBinding }, detect) {
+    const hint = sourceBinding?.source?.languageCode?.toLowerCase().split('-')[0];
+    const identify = async (text) => {
+        if (!text) return null;
+        try {
+            const result = await detect(text);
+            const best = result?.languages?.[0];
+            const code = best?.language?.toLowerCase().split('-')[0];
+            if (!code || !/^[a-z]{2,3}$/.test(code) || code === 'und' || best.percentage < 70) return null;
+            return { code, reliable: result.isReliable };
+        } catch {
+            return null;
+        }
+    };
+    const part = await identify(selectedText);
+    if (part?.reliable && selectedText.trim().split(/\s+/).length >= 3) return part.code;
+    const context = sentence && sentence !== selectedText ? await identify(sentence) : null;
+    if (context?.reliable || (context && (context.code === hint || context.code === part?.code)))
+        return context.code;
+    if (part?.reliable) return part.code;
+    if (context && selectedText.length <= 5) return context.code;
+    return 'auto';
+}
+
+export async function translateForReader({ reader, selection, languageCode, ownerId, target, current }) {
+    const text = selection.selectedText;
+    if (!current()) return null;
+    if (!ownerId) return reader('basicTranslation', { text, languageCode, target });
+    const args = { text, languageCode, ownerId, target, context: selection.sentence || text };
+    for (let i = 0; i < 5; i++) {
+        if (!current()) return null;
+        const response = await reader('accountTranslation', args);
+        if (response.result?.status !== 'pending' || i === 4) return response;
+        await new Promise((done) =>
+            setTimeout(done, Math.min(6000, Math.max(500, response.result.retryAfterMs))),
+        );
+    }
+}

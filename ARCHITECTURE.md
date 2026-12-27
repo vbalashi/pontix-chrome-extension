@@ -152,6 +152,15 @@ Chrome storage namespace in the same profile. See the
 - `readerFrames.js` observes accessible, same-origin frame documents from
   the top content script. The worker's explicit Chrome selection menu treats
   a standalone excerpt as a text document and does not infer a frame URL.
+- `readingHome.js` owns the default Reader panel. `readingAccess.js` scores the
+  selection and sentence locally, scopes in-memory grants to origin, recipient
+  and account, and routes requests through the panel port. Guest Google requests
+  contain the selection only. Signed-in translations use the account-bound
+  platform route with sentence context. Errors never switch recipients.
+  `readingLibrary.js` projects local addition receipts and offers existing
+  meanings only after explicit intent. The standard smoke uses a personalized
+  profile. Set `READER_ACCESS_SMOKE=1` for the default panel and
+  `READER_PHRASE_SMOKE=1` for the personal structured-response path.
 - `reader.js`, `readerSettings.js`, `readerDictionary.js` and `readerRecent.js`
   own the side panel. Site permission for automatic requests is opt-in. The
   preview uses trusted local storage for preferences, personal keys, private

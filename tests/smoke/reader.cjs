@@ -104,6 +104,24 @@ async function run() {
                 }),
             );
         }
+        if (!process.env.READER_PHRASE_SMOKE && !process.env.READER_ACCESS_SMOKE) {
+            await worker.evaluate(async () =>
+                chrome.storage.local.set({
+                    readerPreferences: {
+                        active: 0,
+                        profiles: [
+                            {
+                                name: 'Personal',
+                                services: [
+                                    ['ru', 'memory'],
+                                    ['en', 'memory'],
+                                ],
+                            },
+                        ],
+                    },
+                }),
+            );
+        }
         const web = ctx.pages()[0];
         const helper = await ctx.newPage();
         await ctx.route(article, (route) =>
@@ -189,12 +207,71 @@ async function run() {
             );
             return;
         }
+        if (process.env.READER_ACCESS_SMOKE) {
+            const detected = await helper.evaluate(async () => {
+                const { selectionLanguage } = await import('./readingAccess.js');
+                const results = [];
+                for (const [selectedText, sentence] of [
+                    ['met', 'Ik sprak met de makelaar.'],
+                    ['met', 'I met the broker by the canal.'],
+                    ['traf', 'Ich traf den Makler am Kanal.'],
+                    ['hun', 'Dat zyn ook makelaars in koffi, doch hun adres behoeft ge niet te weten.'],
+                ]) {
+                    results.push(
+                        await selectionLanguage(
+                            { selectedText, sentence, sourceBinding: { source: { languageCode: 'nl' } } },
+                            (text) => chrome.i18n.detectLanguage(text),
+                        ),
+                    );
+                }
+                return results;
+            });
+            assert.deepEqual(detected, ['nl', 'en', 'de', 'nl']);
+            await select(phrase);
+            assert.equal(fixture.calls.personal, 0);
+            await click('follow-site');
+            await click('run');
+            await until('two guest translations', () =>
+                panel.evaluate("document.querySelectorAll('.translated').length===2"),
+            );
+            await click('profiles');
+            await clickSelector('.reading-language button:not([hidden])');
+            assert.ok(await panel.evaluate("document.querySelector('.translation').dataset.target==='en'"));
+            await click('profiles');
+            await until('only presentation saved', () =>
+                worker.evaluate(async () => {
+                    const prefs = (await chrome.storage.local.get('readingHome')).readingHome;
+                    return (
+                        prefs?.targets?.join(',') === 'en,ru' &&
+                        Object.keys(prefs).sort().join(',') === 'targets,theme'
+                    );
+                }),
+            );
+            assert.equal(fixture.calls.personal, 2);
+            assert.equal(fixture.calls.translate, 0);
+            await select(word);
+            await until('guest choice applies only to this site', () => fixture.calls.personal === 4);
+            await click('settings');
+            await click('stop-auto');
+            await select(phrase);
+            await until('stopping restores the one-off choice', () =>
+                panel.evaluate("!!document.querySelector('#run')"),
+            );
+            assert.equal(fixture.calls.personal, 4);
+            await click('run');
+            await until('one more guest translation', () => fixture.calls.personal === 6);
+            await click('explain-selection');
+        }
         await click('connect-sign-in');
         const consent = await target(profile, (url) => url.startsWith(origin + '/connect/authorize'));
         await consent.evaluate("document.getElementById('approve').click()");
         consent.close();
         await until('connected session', () =>
-            panel.evaluate("document.getElementById('account').textContent.includes('✓')"),
+            panel.evaluate(
+                process.env.READER_ACCESS_SMOKE
+                    ? "document.body.dataset.connected==='true'"
+                    : "document.getElementById('account').textContent.includes('✓')",
+            ),
         );
         await web.bringToFront();
         assert.equal(
@@ -217,6 +294,41 @@ async function run() {
             console.log('PASS distinct client IDs and isolated sessions in one profile');
         }
         console.log('Connected');
+        if (process.env.READER_ACCESS_SMOKE) {
+            await select(word);
+            assert.equal(fixture.calls.translate, 0);
+            await click('run');
+            await until('account translation and notes', () =>
+                panel.evaluate(
+                    "document.querySelectorAll('.translated').length===2 && document.querySelectorAll('.translation p').length===2",
+                ),
+            );
+            assert.equal(fixture.calls.personal, 6);
+            assert.equal(fixture.calls.translate, 2);
+            assert.equal(fixture.calls.lookup, 0);
+            assert.equal(fixture.collections.added, 0);
+            await click('save-meaning');
+            await clickSelector('.reading-choice');
+            await until('one explicit save', () => fixture.collections.added === 1);
+            await click('settings');
+            await click('recent');
+            await until('local list', () =>
+                panel.evaluate("!!document.querySelector('.reading-entry strong')"),
+            );
+            assert.equal(fixture.actions.length, 0);
+            await worker.evaluate(() => chrome.storage.local.remove('pontix2000nlConnectSession'));
+            await until('external sign-out clears the account list and restores consent', () =>
+                panel.evaluate(
+                    "document.body.dataset.connected==='false' && !document.querySelector('.reading-entry') && !!document.querySelector('#run')",
+                ),
+            );
+            assert.equal(fixture.calls.personal, 6);
+            console.log(
+                'PASS guest, temporary site access, stop, login, server translation, comments, explicit save, saved list',
+            );
+            panel.close();
+            return;
+        }
         await select(word);
         assert.equal(fixture.calls.lookup, 0);
         await click('run');

@@ -98,6 +98,11 @@ function fixtureServer(dir, reader=false) {
             }
             if (req.headers.host === 'translate.googleapis.com') {
                 const query = url.searchParams.get('q');
+                if(reader&&process.env.READER_ACCESS_SMOKE){
+                    assert.ok(!req.headers.authorization);
+                    assert.ok([word,phrase].includes(query));
+                    assert.ok(!url.searchParams.has('context'));
+                }
                 if (query === phrase || query === word) calls.personal++;
                 res.setHeader('access-control-allow-origin', '*');
                 json([[['Personal fixture result', query]]]);
@@ -275,6 +280,11 @@ function fixtureServer(dir, reader=false) {
             }
             if (url.pathname === '/api/platform/v1/text-translation') {
                 calls.translate++;
+                if(reader&&process.env.READER_ACCESS_SMOKE){
+                    assert.ok(body.text===word && body.contextText===sentence);
+                    assert.ok(['ru','en'].includes(body.targetLanguageCode));
+                    return json({status:'ready',translatedText:'server fixture',translatorComment:'context fixture'});
+                }
                 assert.equal(body.text, phrase);
                 assert.equal(body.contextText, sentence);
                 assert.equal(body.purpose, 'pontix-phrase');

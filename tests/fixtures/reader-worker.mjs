@@ -166,6 +166,146 @@ switch (scenario) {
         assert.equal(isValid({ ...translate, provider: 'other' }), false);
         break;
     }
+    case 'access': {
+        const { accessScope, selectionLanguage, translateForReader } = await import(
+            pathToFileURL(path.join(build, 'html', 'readingAccess.js'))
+        );
+        const selection = {
+            url: 'https://book.test/path',
+            selectedText: 'huis',
+            sentence: 'Het huis staat hier.',
+        };
+        const guest = {
+            version: 1,
+            action: 'basicTranslation',
+            languageCode: 'auto',
+            text: selection.selectedText,
+            target: 'en',
+        };
+        const platform = { ...guest, action: 'accountTranslation', ownerId, context: selection.sentence };
+        const { target, ...lookup } = { ...platform, action: 'readingLookup' };
+        for (const m of [guest, platform, lookup]) {
+            assert.ok(isValid(m));
+            assert.ok(!isValid(m, { ...panel, url: selection.url }));
+            for (const patch of [
+                { languageCode: 'unknown' },
+                { provider: 'google' },
+                { text: '' },
+                { text: 'a'.repeat(2001) },
+                { url: selection.url },
+            ])
+                assert.ok(!isValid({ ...m, ...patch }));
+        }
+        for (const m of [
+            { ...guest, ownerId },
+            { ...guest, context: 'x' },
+            { ...guest, target: 'auto' },
+            { ...platform, ownerId: '' },
+            { ...platform, context: 'a'.repeat(4001) },
+            { ...lookup, target },
+        ])
+            assert.ok(!isValid(m));
+        let sent = 0;
+        const simple = await runReaderCommand(
+            {
+                storage: { get: async () => assert.fail('guest requested credentials') },
+                fetchImpl: async (url, init) => {
+                    const u = new URL(url);
+                    assert.equal(u.origin, 'https://translate.googleapis.com');
+                    assert.deepEqual(Object.fromEntries(u.searchParams), {
+                        client: 'gtx',
+                        sl: 'auto',
+                        tl: 'en',
+                        dt: 't',
+                        q: selection.selectedText,
+                    });
+                    assert.equal(init.credentials, 'omit');
+                    assert.equal(init.referrerPolicy, 'no-referrer');
+                    assert.ok(!init.headers && !init.body);
+                    sent++;
+                    return response([[['synthetic']]]);
+                },
+            },
+            guest,
+        );
+        assert.equal(sent, 1);
+        assert.equal(simple.result.translatedText, 'synthetic');
+        for (const message of [platform, lookup])
+            assert.equal((await run({ ...message, ownerId: randomUUID() })).error, '2000nl_session_changed');
+        const queries = [];
+        const forms = await runReaderCommand(
+            {
+                ...params,
+                fetchImpl: async (url, init) => {
+                    assert.ok(new URL(url).pathname.endsWith('/lookup'));
+                    const { query, contextText } = JSON.parse(init.body);
+                    queries.push(query);
+                    assert.equal(contextText, selection.sentence);
+                    return response({
+                        items: [
+                            {
+                                entry: { id: entryId, languageCode: 'nl', headword: 'huis' },
+                                availableActions: ['add-to-list'],
+                                match: { relation: query === 'huis' ? 'exact' : 'inflection' },
+                            },
+                        ],
+                    });
+                },
+            },
+            { ...lookup, text: 'huizen' },
+        );
+        assert.deepEqual(queries, ['huizen', 'huis']);
+        assert.deepEqual(
+            forms.result.items.filter((i) => i.canCollect).map((i) => i.entryId),
+            [entryId],
+        );
+        const scope = (patch = {}, account = {}) => accessScope({ ...selection, ...patch }, account)?.key;
+        assert.equal(scope(), scope({ url: 'https://book.test/other' }));
+        for (const url of ['http://book.test', 'https://book.test:8443', 'https://other.book.test'])
+            assert.notEqual(scope(), scope({ url }));
+        for (const patch of [
+            { manual: true },
+            { explicitExcerpt: true },
+            { url: 'file:///test' },
+            { url: 'x' },
+        ])
+            assert.equal(scope(patch), undefined);
+        const account = { connected: true, user: { id: ownerId } };
+        assert.notEqual(scope(), scope({}, account));
+        assert.notEqual(scope({}, account), scope({}, { connected: true, user: { id: randomUUID() } }));
+        const detector = async (text) => ({
+            isReliable: true,
+            languages: [{ language: text === selection.sentence ? 'nl' : 'en', percentage: 93 }],
+        });
+        assert.equal(await selectionLanguage(selection, detector), 'nl');
+        assert.equal(
+            await selectionLanguage({ ...selection, selectedText: 'three significant words' }, detector),
+            'en',
+        );
+        assert.equal(
+            await selectionLanguage(selection, async () => {
+                throw new Error();
+            }),
+            'auto',
+        );
+        const requests = [];
+        const args = {
+            reader: async (action, fields) => {
+                requests.push({ version: 1, action, ...fields });
+                return { success: false, status: 401 };
+            },
+            selection,
+            languageCode: 'auto',
+            target,
+            current: () => true,
+        };
+        await translateForReader(args);
+        await translateForReader({ ...args, ownerId });
+        await translateForReader({ ...args, ownerId, current: () => false });
+        assert.deepEqual(requests, [guest, platform]);
+        assert.equal(writes.length, 0);
+        break;
+    }
     case 'phrase': {
         const input = {
             version: 1,

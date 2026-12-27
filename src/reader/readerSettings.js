@@ -217,6 +217,15 @@ export function screens(api) {
             persist();
         };
         page.append(
+            button(
+                'Перейти к новой панели чтения',
+                async () => {
+                    state.readingHome = true;
+                    await persist();
+                    location.reload();
+                },
+                'soft',
+            ),
             field('Оформление', theme),
             button('Профили и переводчики  ›', profiles, 'option'),
             el('hr'),

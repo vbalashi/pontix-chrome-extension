@@ -1,0 +1,152 @@
+.reading-home header {
+    border-bottom: 1px solid var(--rule);
+    padding: 10px 17px;
+}
+.reading-home #profiles {
+    font-size: 14px;
+}
+.reading-home #settings {
+    font-size: 14px;
+    letter-spacing: 2px;
+    width: 34px;
+}
+.reading-home main {
+    padding: 25px 22px;
+}
+.reading-home h1 {
+    font-size: 30px;
+}
+.reading-home #tools {
+    margin-top: 20px;
+    gap: 12px;
+}
+.reading-home #tools p {
+    margin: 0;
+    width: 100%;
+}
+.reading-home .follow-site {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    margin: 2px 0 6px;
+    font-size: 13px;
+    font-weight: 400;
+}
+.reading-home .follow-site input {
+    margin: 2px 0;
+    flex: none;
+}
+.reading-home .translation {
+    border-bottom: 1px solid var(--rule);
+    padding-bottom: 20px;
+}
+.reading-home .translated {
+    font:
+        500 17px/1.35 Inter,
+        system-ui,
+        sans-serif;
+}
+.reading-home .translation:first-child .translated {
+    font-size: 21px;
+    font-weight: 600;
+}
+.reading-home .translation p {
+    margin: 9px 0 0;
+}
+.reading-home #sheet p {
+    margin: 14px 0;
+}
+.reading-menu {
+    position: absolute;
+    z-index: 3;
+    top: 54px;
+    right: 13px;
+    padding: 8px;
+    width: min(290px, calc(100% - 26px));
+    max-height: calc(100% - 66px);
+    overflow: auto;
+    border: 1px solid var(--rule);
+    border-radius: 14px;
+    background: var(--bg);
+    box-shadow: 0 12px 35px #0002;
+}
+.reading-menu label,
+.reading-menu button,
+.reading-menu small {
+    display: flex;
+    width: 100%;
+    margin: 0;
+    gap: 10px;
+    align-items: center;
+    padding: 10px;
+    font-size: 14px;
+    font-weight: 450;
+}
+.reading-menu label:hover {
+    background: var(--soft);
+    border-radius: 7px;
+}
+.reading-menu small {
+    font-size: 12px;
+}
+.reading-home .reading-entry,
+.reading-home .reading-choice {
+    display: block;
+    width: 100%;
+    margin-top: 8px;
+    padding: 12px 0;
+    border-top: 1px solid var(--rule);
+    border-radius: 0;
+    font: 500 20px/1.3 var(--serif);
+}
+.reading-home .reading-choice span,
+.reading-home #sheet .reading-entry p {
+    display: block;
+    font:
+        400 14px/1.45 Inter,
+        system-ui,
+        sans-serif;
+    color: var(--muted);
+    margin: 4px 0 0;
+}
+
+.reading-language {
+    display: flex;
+    align-items: center;
+}
+.reading-language label {
+    min-width: 0;
+    flex: 1;
+}
+.reading-menu .reading-language small,
+.reading-menu .reading-language button {
+    width: auto;
+}
+.reading-menu .reading-language button {
+    justify-content: center;
+    min-width: 38px;
+    font-size: 17px;
+}
+.reading-home .follow-site {
+    width: 100%;
+}
+.reading-home #tools button {
+    min-height: 40px;
+}
+.reading-home #selection {
+    min-height: 1.2em;
+}
+.reading-home .translation > div {
+    min-height: 26px;
+}
+.reading-home .translation:first-child > div {
+    min-height: 30px;
+}
+.reading-home .translation small {
+    font-size: 13px;
+    font-weight: 400;
+}
+.reading-home #tools p,
+.reading-home .translation p {
+    font-size: 14px;
+}

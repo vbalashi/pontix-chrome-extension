@@ -1,0 +1,471 @@
+import { button, el, languages } from './readerSettings.js';
+import { selectionLanguage, accessScope, translateForReader } from './readingAccess.js';
+import { showLibrary, chooseMeaning } from './readingLibrary.js';
+
+const $ = (id) => document.getElementById(id);
+export async function startReading({ command, reader, session, open, home, state, theme, toast }) {
+    document.body.classList.add('reading-home');
+    const account = () => (session.connected ? session.user?.id : null);
+    const grants = new Set();
+    const preferences = (await chrome.storage.local.get('readingHome')).readingHome || {};
+    if (['dark', 'light', 'system'].includes(preferences.theme)) state.theme = preferences.theme;
+    theme();
+    let targets = Array.isArray(preferences.targets)
+        ? [...new Set(preferences.targets.filter((t) => Object.hasOwn(languages, t)))]
+        : [];
+    if (!targets.length) targets = ['ru', 'en'];
+    let selection = {},
+        revision = 0,
+        permitted = false,
+        busy = false,
+        pendingSave = false;
+    const panel = $('translations'),
+        actions = $('tools'),
+        details = $('dictionary');
+    panel.after(actions);
+    panel.setAttribute('aria-live', 'polite');
+    const menu = el('div', '', 'reading-menu');
+    menu.hidden = true;
+    document.body.append(menu);
+    const summary = () => {
+        $('profiles').querySelector('span').textContent =
+            targets.slice(0, 3).join(' · ').toUpperCase() +
+            (targets.length > 3 ? ' +' + (targets.length - 3) : '');
+    };
+    function persist() {
+        summary();
+        chrome.storage.local
+            .set({ readingHome: { targets, theme: state.theme } })
+            .catch(() => toast('Не удалось запомнить настройки.', true));
+    }
+    function close() {
+        menu.hidden = true;
+        menu.replaceChildren();
+        $('settings').setAttribute('aria-expanded', 'false');
+        $('profiles').setAttribute('aria-expanded', 'false');
+    }
+    function popup(id) {
+        if (!menu.hidden && menu.dataset.name === id) {
+            close();
+            return false;
+        }
+        close();
+        menu.dataset.name = id;
+        menu.hidden = false;
+        $(id).setAttribute('aria-expanded', 'true');
+        return true;
+    }
+    function languageMenu() {
+        if (!popup('profiles')) return;
+        if ($('reading').hidden) home();
+        menu.append(el('small', 'Языки перевода'));
+        const controls = new Map();
+        function refresh() {
+            for (const [code, { check, first, move }] of controls) {
+                check.disabled = check.checked && targets.length === 1;
+                first.hidden = code !== targets[0];
+                move.hidden = targets.indexOf(code) <= 0;
+            }
+        }
+        for (const code of [...targets, ...Object.keys(languages).filter((c) => !targets.includes(c))]) {
+            const row = el('div', '', 'reading-language'),
+                label = el('label'),
+                check = el('input');
+            check.type = 'checkbox';
+            check.value = code;
+            check.checked = targets.includes(code);
+            check.onchange = () => {
+                targets = check.checked ? [...targets, code] : targets.filter((c) => c !== code);
+                refresh();
+                persist();
+                if (permitted && !$('reading').hidden) renderTranslations();
+            };
+            const first = el('small', 'Первым');
+            const move = button('↑', () => {
+                targets = [code, ...targets.filter((c) => c !== code)];
+                const existing = panel.querySelector('[data-target="' + code + '"]');
+                if (existing) panel.prepend(existing);
+                check.focus({ preventScroll: true });
+                refresh();
+                persist();
+            });
+            move.setAttribute('aria-label', 'Показать первым — ' + languages[code]);
+            controls.set(code, { check, first, move });
+            label.append(check, document.createTextNode(languages[code]));
+            row.append(label, first, move);
+            menu.append(row);
+        }
+        refresh();
+    }
+    function signInPage(save) {
+        close();
+        const page = open(save ? 'Сохранить в 2000NL' : 'Войти в 2000NL');
+        page.append(
+            el(
+                'p',
+                save
+                    ? 'Войдите, чтобы сохранить это значение в личной коллекции. После входа вы сможете выбрать его.'
+                    : 'Учитываем предложение при переводе. Если у фразы есть пояснение, оно появится под переводом.',
+            ),
+            button('Войти в 2000NL', () => auth(save), 'primary', 'connect-sign-in'),
+        );
+    }
+    async function auth(save = false) {
+        if (busy) return;
+        const prev = selection,
+            leaving = !!session.connected;
+        busy = true;
+        grants.clear();
+        close();
+        revision++;
+        home();
+        actions.replaceChildren();
+        panel.replaceChildren(el('p', 'Подождите…', 'muted'));
+        details.replaceChildren();
+        const response = await command(leaving ? 'disconnect2000nl' : 'connect2000nl');
+        const status = await command('get2000nlSession');
+        Object.assign(session, { user: null, connected: false }, status?.session);
+        busy = false;
+        pendingSave = !!(save && prev === selection && session.connected);
+        display();
+        if (!response.success) toast(leaving ? 'Проверьте подключение аккаунта.' : 'Вход не завершён.', true);
+    }
+    function library() {
+        close();
+        if (!account()) return signInPage(false);
+        showLibrary({ open, reader, ownerId: account() }).catch(() =>
+            toast('Не удалось открыть список.', true),
+        );
+    }
+    function options() {
+        if (!popup('settings')) return;
+        if (account()) menu.append(button('Мои слова и фразы', library, '', 'recent'));
+        menu.append(
+            button('Вставить текст', () => {
+                close();
+                const page = open('Вставить текст'),
+                    area = el('textarea');
+                area.maxLength = 2000;
+                area.placeholder = 'Слово или фраза';
+                area.setAttribute('aria-label', area.placeholder);
+                page.append(
+                    area,
+                    button(
+                        'Далее',
+                        () => {
+                            if (!area.value.trim()) return;
+                            pendingSave = false;
+                            selection = { manual: true, selectedText: area.value.trim() };
+                            home();
+                            display();
+                        },
+                        'primary',
+                    ),
+                );
+                area.focus();
+            }),
+        );
+        const scope = accessScope(selection, session);
+        if (scope && grants.has(scope.key))
+            menu.append(
+                button(
+                    'Остановить автоперевод на ' + scope.host,
+                    () => {
+                        grants.delete(scope.key);
+                        close();
+                    },
+                    '',
+                    'stop-auto',
+                ),
+            );
+        const night = document.documentElement.dataset.theme === 'dark';
+        menu.append(
+            button(night ? 'Дневная тема' : 'Ночная тема', () => {
+                state.theme = night ? 'light' : 'dark';
+                theme();
+                persist();
+                close();
+            }),
+        );
+        if (state.readingHome === true)
+            menu.append(
+                button('Вернуть личные переводчики', async () => {
+                    await chrome.storage.local.set({
+                        readerPreferences: { ...state, readingHome: false, sites: {} },
+                    });
+                    location.reload();
+                }),
+            );
+        if (account())
+            menu.append(
+                button('Выйти из 2000NL', () => {
+                    close();
+                    const page = open('Выйти из 2000NL?');
+                    page.append(
+                        el('p', 'Слова останутся в аккаунте. После выхода будет доступен обычный перевод.'),
+                        button('Выйти', () => auth(), 'primary', 'disconnect'),
+                    );
+                }),
+            );
+        else menu.append(button('Войти в 2000NL', () => signInPage(false), '', 'account-login'));
+    }
+    function display() {
+        document.body.dataset.connected = String(!!account());
+        const rev = ++revision;
+        permitted = false;
+        close();
+        toast('');
+        for (const id of [
+            'empty',
+            'selection',
+            'sentence',
+            'translations',
+            'questions',
+            'dictionary',
+            'tools',
+        ])
+            $(id).replaceChildren();
+        const text = selection.selectedText;
+        $('empty').hidden = !!text;
+        $('active').hidden = !text;
+        if (!text) {
+            $('empty').append(
+                el('h2', selection.error ? 'Выделите до 25 слов' : 'Выделите слово или фразу'),
+                el('p', 'Перевод появится здесь.', 'muted'),
+            );
+            return;
+        }
+        $('selection').textContent = text;
+        if (busy) return;
+        const scope = accessScope(selection, session);
+        const connected = !!session.connected;
+        if (connected && !account()) {
+            actions.append(el('p', 'Подключите аккаунт заново.'));
+            return;
+        }
+        const run = () => {
+            if (rev !== revision || busy) return;
+            permitted = true;
+            actions.replaceChildren();
+            renderTranslations();
+            if (selection.sourceBinding) {
+                const save = button(
+                    'Сохранить',
+                    () => (account() ? choose() : signInPage(true)),
+                    'primary',
+                    'save-meaning',
+                );
+                actions.append(save);
+            }
+            if (!connected)
+                actions.append(button('С пояснением', () => signInPage(false), 'muted', 'explain-selection'));
+        };
+        if (scope && grants.has(scope.key) && !$('reading').hidden) {
+            run();
+            return;
+        }
+        const disclosure = connected
+            ? selection.sentence && selection.sentence !== text
+                ? '2000NL получит выделение и предложение, чтобы учесть смысл.'
+                : '2000NL получит выделенный текст для перевода.'
+            : 'Google получит только выделенный текст.';
+        const follow = el('input');
+        follow.type = 'checkbox';
+        follow.id = 'follow-site';
+        const caption = el('p', disclosure, 'muted');
+        actions.append(caption);
+        if (scope) {
+            const label = el('label', '', 'follow-site');
+            label.append(
+                follow,
+                document.createTextNode(
+                    'Переводить следующие выделения на ' + scope.host + ', пока открыта панель',
+                ),
+            );
+            actions.append(label);
+        }
+        actions.append(
+            button(
+                pendingSave ? 'Перевести и выбрать значение' : 'Перевести',
+                () => {
+                    if (rev !== revision) return;
+                    if (scope && follow.checked) grants.add(scope.key);
+                    run();
+                    if (pendingSave) {
+                        pendingSave = false;
+                        choose();
+                    }
+                },
+                'primary',
+                'run',
+            ),
+        );
+        if (!connected) actions.append(button('Войти в 2000NL', () => signInPage(false), 'muted'));
+        if (pendingSave)
+            actions.append(
+                button(
+                    'Отмена',
+                    () => {
+                        pendingSave = false;
+                        display();
+                    },
+                    'muted',
+                ),
+            );
+    }
+
+    async function choose() {
+        const rev = revision,
+            id = account(),
+            slot = el('div');
+        if (!permitted || !id || !selection.sourceBinding) return;
+        details.replaceChildren(slot);
+        const current = () => rev === revision && slot.isConnected && account() === id;
+        const languageCode = await detected;
+        if (!current()) return;
+        await chooseMeaning({
+            selection,
+            host: slot,
+            ownerId: id,
+            reader,
+            languageCode,
+            current,
+            onSaved: (result) => {
+                details.replaceChildren(
+                    el('p', result.already ? 'Это значение уже в 2000NL.' : 'Сохранено в 2000NL.', 'muted'),
+                );
+                if (result.recentFailed)
+                    details.append(el('p', 'Браузер не смог запомнить дату сохранения.'));
+                else details.append(button('Мои слова и фразы', library, 'muted'));
+                const save = $('save-meaning');
+                if (save) {
+                    save.textContent = 'Сохранено';
+                    save.disabled = true;
+                }
+            },
+        });
+    }
+    let detected;
+    function renderTranslations() {
+        if (panel.dataset.revision !== String(revision)) {
+            panel.dataset.revision = String(revision);
+            detected = selectionLanguage(selection, (text) => chrome.i18n.detectLanguage(text));
+        }
+        const rev = revision,
+            id = account(),
+            input = selection;
+        for (const node of [...panel.children]) if (!targets.includes(node.dataset.target)) node.remove();
+        for (const target of targets) {
+            if ([...panel.children].some((el) => el.dataset.target === target)) continue;
+            const row = el('section', '', 'translation'),
+                body = el('div');
+            row.dataset.target = target;
+            row.append(el('span', target.toUpperCase(), 'tag'), body);
+            panel.append(row);
+            const current = () => rev === revision && row.isConnected && account() === id && permitted;
+            async function load() {
+                body.replaceChildren(el('small', 'Переводим…'));
+                const languageCode = await detected;
+                if (!current()) return;
+
+                const reply = await translateForReader({
+                    reader,
+                    selection: input,
+                    languageCode,
+                    ownerId: id,
+                    target,
+                    current,
+                });
+                if (!current() || !reply) return;
+                if (!reply.success || !reply.result?.translatedText) {
+                    if (
+                        id &&
+                        (reply.status === 401 ||
+                            ['missing_2000nl_session', 'invalid_grant', '2000nl_session_changed'].includes(
+                                reply.error,
+                            ))
+                    ) {
+                        grants.clear();
+                        permitted = false;
+                        revision++;
+                        panel.replaceChildren(el('p', 'Войдите в 2000NL заново.'));
+                        details.replaceChildren();
+                        close();
+                        document.body.dataset.connected = 'false';
+                        session.connected = false;
+                        session.user = null;
+                        actions.replaceChildren(button('Войти в 2000NL', () => signInPage(false), 'soft'));
+                        return;
+                    }
+                    body.replaceChildren(
+                        el(
+                            'p',
+                            reply.status === 429
+                                ? 'Слишком много запросов. Попробуйте позже.'
+                                : reply.result?.status === 'pending'
+                                  ? 'Перевод ещё готовится.'
+                                  : 'Перевод недоступен.',
+                            'muted',
+                        ),
+                        button('Повторить', load, 'soft'),
+                    );
+                    return;
+                }
+                const translated = el('div', reply.result.translatedText, 'translated');
+                translated.lang = target;
+                translated.dir = 'auto';
+                body.replaceChildren(translated);
+                const note = reply.result.translatorComment;
+                if (note) body.append(el('p', note, 'muted'));
+            }
+            load();
+        }
+    }
+
+    $('profiles').onclick = languageMenu;
+    $('profiles').setAttribute('aria-label', 'Языки перевода');
+    $('settings').onclick = options;
+    $('settings').title = 'Меню';
+    $('settings').setAttribute('aria-label', 'Меню Pontix');
+    $('settings').replaceChildren(document.createTextNode('•••'));
+    $('home').onclick = () => {
+        close();
+        home();
+    };
+    document.querySelector('footer').remove();
+    $('toolbar').hidden = true;
+    document.addEventListener('pointerdown', (e) => {
+        if (!menu.contains(e.target) && !e.target.closest('header')) close();
+    });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            if (!menu.hidden) close();
+            else home();
+        }
+    });
+    // A login or logout in another window also ends this panel's grants.
+    chrome.storage.onChanged.addListener(async (changes, area) => {
+        if (area !== 'local' || busy || !changes.pontix2000nlConnectSession) return;
+        const change = changes.pontix2000nlConnectSession;
+        if (change.oldValue?.user?.id === change.newValue?.user?.id) return;
+        grants.clear();
+        pendingSave = false;
+        permitted = false;
+        busy = true;
+        revision++;
+        home();
+        display();
+        const status = await command('get2000nlSession');
+        Object.assign(session, { user: null, connected: false }, status?.session);
+        busy = false;
+        display();
+    });
+    summary();
+    await observePanelSelections(chrome, (s) => {
+        selection = s;
+        pendingSave = false;
+        if (s.explicitExcerpt || (s.selectedText && !busy)) home();
+        display();
+        if (!$('reading').hidden) document.querySelector('main').scrollTop = 0;
+    });
+}

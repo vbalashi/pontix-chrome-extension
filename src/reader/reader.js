@@ -9,6 +9,7 @@ import {
     providers,
     defaults,
 } from './readerSettings.js';
+import { startReading } from './readingHome.js';
 import { renderPhrase } from './phrasePanel.js';
 import { recentScreen } from './readerRecent.js';
 import { dictionary } from './readerDictionary.js';
@@ -603,6 +604,13 @@ async function start() {
     ]);
     if (prefs.readerPreferences?.profiles?.length) Object.assign(state, prefs.readerPreferences);
     Object.assign(session, result?.session);
+    // Keep an explicitly configured personal workflow intact on upgrade.
+    const existing = prefs.readerPreferences;
+    const customized =
+        existing?.profiles?.length &&
+        (existing.active !== 0 || JSON.stringify(existing.profiles) !== JSON.stringify(defaults.profiles));
+    if (!customized || existing?.readingHome === true)
+        return startReading({ command, reader, session, open, home, state, theme, toast });
     $('profiles').onclick = views.profiles;
     $('settings').onclick = views.settings;
     $('account').onclick = () => (session.connected ? views.settings() : auth());

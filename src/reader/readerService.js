@@ -3,6 +3,7 @@ import {
     getPanelEntry,
     lookupPanelDictionary,
     performPlatformLookup,
+    translatePlatformText,
     postPlatformQuery,
 } from './platformClient.js';
 import { collectionCommands } from './panelCollectionClient.js';
@@ -15,6 +16,9 @@ const fail = (error) => ({ success: false, error });
 const bounded = (s, max) => typeof s === 'string' && s.trim() && s.length <= max;
 const lang = (s) => typeof s === 'string' && /^[a-z]{2,3}$/.test(s);
 const allowed = {
+    basicTranslation: ['text', 'target'],
+    accountTranslation: ['text', 'target', 'context', 'ownerId'],
+    readingLookup: ['text', 'context', 'ownerId'],
     phrase: ['text', 'targets', 'context', 'start'],
     recent: ['ownerId', 'entryId'],
     translate: ['provider', 'text', 'target', 'context', 'question'],
@@ -32,13 +36,20 @@ export function validReaderMessage(m, sender, id) {
         !m ||
         m.version !== 1 ||
         typeof m.action !== 'string' ||
-        !Object.hasOwn(allowed, m.action) ||
-        (m.action === 'phrase' ? m.languageCode !== undefined : !lang(m.languageCode))
+        !Object.hasOwn(allowed, m.action)
     )
         return false;
     const fields = ['version', 'action', 'languageCode', ...allowed[m.action]];
     if (Object.keys(m).some((k) => !fields.includes(k))) return false;
-    if (m.action === 'phrase') return validPhrase(m);
+    if (['basicTranslation', 'accountTranslation', 'readingLookup'].includes(m.action)) {
+        if (!(lang(m.languageCode) || m.languageCode === 'auto') || !bounded(m.text, 2000)) return false;
+        if (m.action !== 'readingLookup' && !lang(m.target)) return false;
+        return (
+            m.action === 'basicTranslation' || Boolean(bounded(m.ownerId, 128) && bounded(m.context, 4000))
+        );
+    }
+    if (m.action === 'phrase') return m.languageCode === undefined && validPhrase(m);
+    if (!lang(m.languageCode)) return false;
     if (m.action === 'translate')
         return Boolean(
             providers.includes(m.provider) &&
@@ -261,6 +272,58 @@ async function apply(params, m) {
 // All windows share this worker. Serialize the read/check/create sequence per account and language.
 const jobs = new Map();
 export async function runReaderCommand(params, m) {
+    if (m.action === 'basicTranslation')
+        return translatePersonal(params, {
+            provider: 'google',
+            languageCode: m.languageCode,
+            text: m.text,
+            target: m.target,
+        });
+    if (m.action === 'accountTranslation')
+        return translatePlatformText({
+            ...params,
+            expectedUserId: m.ownerId,
+            text: m.text,
+            sourceLanguageCode: m.languageCode,
+            targetLanguageCode: m.target,
+            contextText: m.context,
+        });
+    if (m.action === 'readingLookup') {
+        const request = {
+            ...params,
+            expectedUserId: m.ownerId,
+            query: m.text,
+            contextText: m.context,
+            languageCode: m.languageCode === 'auto' ? undefined : m.languageCode,
+        };
+        const result = await lookupPanelDictionary(request);
+        if (!result.success) return result;
+        const items = result.result.items;
+        // Look up canonical forms read-only. The add command still requires a fresh exact entry by ID.
+        const forms = new Map(
+            items
+                .filter(
+                    (i) =>
+                        i.matchRelation === 'inflection' &&
+                        validUuid(i.entryId) &&
+                        lang(i.languageCode) &&
+                        bounded(i.headword, 2000),
+                )
+                .map((i) => [i.entryId, i]),
+        );
+        for (const [id, item] of [...forms].slice(0, 3)) {
+            const canonical = await lookupPanelDictionary({
+                ...request,
+                query: item.headword,
+                languageCode: item.languageCode,
+            });
+            const exact = canonical.result?.items.find(
+                (i) => i.entryId === id && i.languageCode === item.languageCode && i.canCollect,
+            );
+            if (exact) items.push(exact);
+        }
+        return result;
+    }
     if (m.action === 'phrase') return analyzePhrase(params, m);
     if (m.action === 'translate') return translatePersonal(params, m);
     if (m.action === 'recent') return recentEntry(params, m);
