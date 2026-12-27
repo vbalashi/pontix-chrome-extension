@@ -233,6 +233,49 @@ async function run() {
                 return results;
             });
             assert.deepEqual(detected, ['nl', 'en', 'de', 'nl']);
+            await click('settings');
+            assert.ok(
+                await panel.evaluate(
+                    `document.querySelector('.theme-picker [aria-pressed=true]').value === 'system'`,
+                ),
+            );
+            for (const mode of ['dark', 'light', 'system']) {
+                await clickSelector('.theme-picker button[value=' + mode + ']');
+                assert.ok(
+                    await panel.evaluate(
+                        `document.querySelector('.theme-picker [aria-pressed=true]').value === '${mode}' && document.documentElement.dataset.theme === ('${mode}' === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : '${mode}')`,
+                    ),
+                );
+            }
+            await click('my-languages');
+            await clickSelector('.favorite-languages input[value=fr]');
+            await click('profiles');
+            assert.equal(
+                await panel.evaluate(
+                    "Array.from(document.querySelectorAll('.reading-language input'), n => n.value).join(',')",
+                ),
+                'ru,en,de,fr',
+            );
+            await clickSelector('.manage-languages');
+            await clickSelector('.favorite-languages input[value=fr]');
+            await click('profiles');
+            assert.equal(
+                await panel.evaluate(
+                    "Array.from(document.querySelectorAll('.reading-language input'), n => n.value).join(',')",
+                ),
+                'ru,en,de',
+            );
+            await click('profiles');
+            await panel.evaluate(
+                `Object.defineProperty(navigator,'clipboard',{value:{readText:async()=>{throw Error('denied')}}, configurable:true});true`,
+            );
+            await click('empty-paste');
+            assert.ok(
+                await panel.evaluate(
+                    "document.activeElement.matches('textarea') && document.querySelector('#translate-paste').disabled",
+                ),
+            );
+            await click('home');
             await select(phrase);
             assert.equal(fixture.calls.personal, 0);
             assert.ok(
@@ -256,7 +299,8 @@ async function run() {
                     const prefs = (await chrome.storage.local.get('readingHome')).readingHome;
                     return (
                         prefs?.targets?.join(',') === 'en,ru' &&
-                        Object.keys(prefs).sort().join(',') === 'targets,theme'
+                        prefs.favorites.join(',') === 'ru,en,de' &&
+                        Object.keys(prefs).sort().join(',') === 'favorites,targets,theme'
                     );
                 }),
             );
@@ -390,6 +434,49 @@ async function run() {
                 ),
             );
             assert.equal(fixture.calls.personal, 6);
+            await web.evaluate(() => {
+                history.replaceState(null, '', '#mode=read_book');
+                const frame = document.createElement('iframe');
+                frame.id = 'other-frame';
+                frame.sandbox = 'allow-popups allow-scripts allow-popups-to-escape-sandbox';
+                frame.srcdoc =
+                    '<body class=calibre-viewer-paginated><p>Dit is een <b>boek</b> dat je <em>leest</em>.</p></body>';
+                document.body.replaceChildren(frame);
+            });
+            const child = web.frameLocator('iframe');
+            await child.locator('b').dblclick();
+            await web.waitForTimeout(350);
+            assert.ok(await panel.evaluate("document.querySelector('#selection').textContent!=='boek'"));
+            await web.locator('iframe').evaluate((f) => (f.id = 'read-book-iframe-1'));
+            for (const [tag, text] of [
+                ['em', 'leest'],
+                ['b', 'boek'],
+            ]) {
+                await child.locator(tag).dblclick();
+                await until('isolated book selection with sentence', () =>
+                    panel.evaluate(
+                        `document.querySelector('#selection').textContent==='${text}' && !!document.querySelector('#sentence-toggle') && document.querySelector('#follow-site').getAttribute('aria-checked')==='false'`,
+                    ),
+                );
+            }
+            await panel.evaluate(
+                `Object.defineProperty(navigator,'clipboard',{value:{readText:async()=>'  een nieuw boek  '},configurable:true});true`,
+            );
+            await click('paste-text');
+            await until('preview pasted text', () =>
+                panel.evaluate(
+                    "document.querySelector('textarea').value==='een nieuw boek' && !document.querySelector('#translate-paste').disabled",
+                ),
+            );
+            assert.equal(fixture.calls.personal, 6);
+            await click('translate-paste');
+            await until('explicit clipboard translation', () => fixture.calls.personal === 8);
+            assert.ok(
+                await panel.evaluate(
+                    "document.querySelector('#selection').textContent==='een nieuw boek' && !document.querySelector('#sentence-toggle, #follow-site, #save-meaning')",
+                ),
+            );
+            console.log('PASS isolated book selection, quick languages, themes, explicit paste');
             fixture.check();
             console.log(
                 'PASS guest, temporary site access, stop, login, server translation, comments, explicit save, saved list',

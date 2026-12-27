@@ -1,14 +1,74 @@
 .reading-home header {
     border-bottom: 1px solid var(--rule);
     padding: 10px 17px;
+    gap: 4px;
+}
+.reading-home #home {
+    margin-right: auto;
+    flex-shrink: 0;
 }
 .reading-home #profiles {
-    font-size: 14px;
+    flex: 0 1 auto;
+    font-size: 13px;
+    font-weight: 400;
+    padding: 4px 6px;
+    gap: 3px;
+    color: var(--muted);
 }
-.reading-home #settings {
-    font-size: 14px;
-    letter-spacing: 2px;
+.reading-home #profiles svg {
+    width: 15px;
+}
+.reading-home #settings,
+.reading-home #paste-text {
+    flex: 0 0 32px;
+    color: var(--muted);
+}
+.reading-home header svg {
+    stroke-width: 1.55;
+}
+.reading-home #settings svg {
+    width: 19px;
+}
+.theme-picker {
+    display: flex;
+    align-items: center;
+    padding: 3px 6px 3px 10px;
+    gap: 4px;
+}
+.theme-picker span {
+    margin-right: auto;
+}
+.reading-menu .theme-picker button {
+    justify-content: center;
     width: 34px;
+    height: 32px;
+    padding: 0;
+    color: var(--muted);
+}
+.reading-menu .theme-picker button[aria-pressed='true'] {
+    color: var(--fg);
+    background: var(--soft);
+    box-shadow: inset 0 0 0 1px var(--rule);
+}
+.reading-menu .manage-languages {
+    font-size: 13px;
+    color: var(--muted);
+    border-top: 1px solid var(--rule);
+    border-radius: 0 0 7px 7px;
+}
+.favorite-languages label {
+    margin: 0;
+    font-size: 14px;
+    color: var(--fg);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 2px;
+    cursor: pointer;
+}
+.reading-home #translate-paste {
+    display: block;
+    margin-top: 12px;
 }
 .reading-home main {
     padding: 10px 22px 25px;

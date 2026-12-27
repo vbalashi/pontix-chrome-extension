@@ -47,10 +47,18 @@ test('Reader is independent of the legacy build, with the registered Chrome iden
         'storage',
     ]);
     expect(manifest.content_scripts[0].matches).toEqual(['https://*/*', 'http://*/*']);
+    expect(manifest.content_scripts).toHaveLength(2);
+    expect(manifest.content_scripts[0]).toMatchObject({
+        all_frames: true,
+        match_origin_as_fallback: true,
+        js: ['readingContext.js', 'calibreFrame.js'],
+    });
+    expect(manifest.content_scripts[1].all_frames).not.toBe(true);
+    expect(manifest.content_scripts[1].js).toEqual(['readerFrames.js', 'content.js']);
     for (const file of [
         manifest.background.service_worker,
         manifest.side_panel.default_path,
-        ...manifest.content_scripts[0].js,
+        ...manifest.content_scripts.flatMap((entry) => entry.js),
         ...Object.values(manifest.icons),
     ])
         expect(fs.existsSync(path.join(build, file))).toBe(true);

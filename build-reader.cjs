@@ -44,9 +44,9 @@ const manifest = {
     key: identity.key,
     name: identity.name,
     version: identity.version,
-    version_name: identity.version + ' · Reader Preview 3',
+    version_name: identity.version + ' · Reader Preview 4',
     description: 'Переводы в контексте, личные заметки и коллекции 2000nl. Тестовая сборка.',
-    minimum_chrome_version: '116',
+    minimum_chrome_version: '119',
     permissions: ['activeTab', 'identity', 'storage', 'sidePanel', 'contextMenus'],
     host_permissions: urls.map((u) => u + '/*'),
     content_security_policy: {
@@ -54,9 +54,16 @@ const manifest = {
     },
     content_scripts: [
         {
+            matches: ['https://*/*', 'http://*/*'],
+            all_frames: true,
+            match_origin_as_fallback: true,
+            run_at: 'document_end',
+            js: ['readingContext.js', 'calibreFrame.js'],
+        },
+        {
             ...base.content_scripts[0],
             matches: ['https://*/*', 'http://*/*'],
-            js: ['readingContext.js', 'readerFrames.js', 'content.js'],
+            js: ['readerFrames.js', 'content.js'],
         },
     ],
     action: { default_title: identity.name + ' ' + identity.version, default_icon: base.icons },
@@ -73,7 +80,15 @@ for (const f of [
 ])
     copy('src/scripts/' + f + '.js', f + '.js');
 copy('src/scripts/background.js', 'baseWorker.js');
-for (const f of ['readerFrames', 'readerService', 'readerProviders', 'phraseAnalysis', 'readerWorker'])
+for (const f of [
+    'calibreSelection',
+    'calibreFrame',
+    'readerFrames',
+    'readerService',
+    'readerProviders',
+    'phraseAnalysis',
+    'readerWorker',
+])
     copy('src/reader/' + f + '.js', f === 'readerWorker' ? 'background.js' : f + '.js');
 for (const f of [
     'sidebar.html',
@@ -82,6 +97,7 @@ for (const f of [
     'readingAccess.js',
     'readingLibrary.js',
     'readingHome.js',
+    'readingControls.js',
     'readingHome.css',
     'phrasePanel.js',
     'readerSettings.js',

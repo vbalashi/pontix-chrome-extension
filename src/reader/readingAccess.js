@@ -10,6 +10,7 @@ export function accessScope(selection, session) {
             host: url.host,
             key: JSON.stringify([
                 url.origin,
+                selection.calibre ? 'calibre' : 'page',
                 session.connected ? 'platform' : 'google',
                 session.connected ? session.user.id : null,
             ]),

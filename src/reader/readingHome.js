@@ -1,3 +1,4 @@
+import { icon, themePicker, editLanguages, pasteText } from './readingControls.js';
 import { button, el, languages } from './readerSettings.js';
 import { renderPhrase } from './phrasePanel.js';
 import {
@@ -27,12 +28,16 @@ export async function startReading({ command, reader, session, open, home, state
         alternate = undefined;
     }
     const preferences = (await chrome.storage.local.get('readingHome')).readingHome || {};
-    if (['dark', 'light', 'system'].includes(preferences.theme)) state.theme = preferences.theme;
+    state.theme = ['dark', 'light'].includes(preferences.theme) ? preferences.theme : 'system';
     theme();
     let targets = Array.isArray(preferences.targets)
         ? [...new Set(preferences.targets.filter((t) => Object.hasOwn(languages, t)))]
         : [];
     if (!targets.length) targets = ['ru', 'en'];
+    const configured = Array.isArray(preferences.favorites)
+        ? preferences.favorites.filter((c) => Object.hasOwn(languages, c))
+        : [];
+    let favorites = [...new Set([...(configured.length ? configured : ['ru', 'en', 'de']), ...targets])];
     let aligned,
         child,
         loadId = 0;
@@ -59,7 +64,7 @@ export async function startReading({ command, reader, session, open, home, state
     function persist() {
         summary();
         chrome.storage.local
-            .set({ readingHome: { targets, theme: state.theme } })
+            .set({ readingHome: { targets, favorites, theme: state.theme } })
             .catch(() => toast('Не удалось запомнить настройки.', true));
     }
     function close() {
@@ -81,7 +86,7 @@ export async function startReading({ command, reader, session, open, home, state
     }
     function languageMenu() {
         if (!popup('profiles')) return;
-        if ($('reading').hidden) home();
+        if ($('reading').hidden && !$('translate-paste')) home();
         menu.append(el('small', 'Языки перевода'));
         const controls = new Map();
         function refresh() {
@@ -91,7 +96,7 @@ export async function startReading({ command, reader, session, open, home, state
                 move.hidden = targets.indexOf(code) <= 0;
             }
         }
-        for (const code of [...targets, ...Object.keys(languages).filter((c) => !targets.includes(c))]) {
+        for (const code of [...targets, ...favorites.filter((c) => !targets.includes(c))]) {
             const row = el('div', '', 'reading-language'),
                 label = el('label'),
                 check = el('input');
@@ -121,6 +126,46 @@ export async function startReading({ command, reader, session, open, home, state
             menu.append(row);
         }
         refresh();
+        menu.append(button('Настроить список', manageLanguages, 'manage-languages'));
+    }
+    function manageLanguages() {
+        close();
+        const page = open('Мои языки');
+        editLanguages(page, favorites, (next) => {
+            favorites = next;
+            const remaining = targets.filter((c) => favorites.includes(c));
+            if (remaining.length !== targets.length) {
+                targets = remaining.length ? remaining : [favorites[0]];
+                // Editing the list alone never authorizes a new translation.
+                if (
+                    remaining.length &&
+                    permitted &&
+                    remaining.every(
+                        (code) =>
+                            plainResults.has(code) || aligned?.translations.some((r) => r.target === code),
+                    )
+                )
+                    renderTranslations();
+                else {
+                    resetViews();
+                    pendingSave = false;
+                    display();
+                }
+            }
+            persist();
+        });
+    }
+    function paste() {
+        close();
+        if ($('translate-paste')) return $('sheet').querySelector('textarea').focus();
+        pasteText(open('Вставить текст'), (text) => {
+            pendingSave = false;
+            resetViews();
+            selection = { manual: true, selectedText: text };
+            home();
+            display();
+            $('run')?.click();
+        });
     }
     function signInPage(save) {
         close();
@@ -169,38 +214,11 @@ export async function startReading({ command, reader, session, open, home, state
         if (!popup('settings')) return;
         if (account()) menu.append(button('Мои слова и фразы', library, '', 'recent'));
         menu.append(
-            button('Вставить текст', () => {
-                close();
-                const page = open('Вставить текст'),
-                    area = el('textarea');
-                area.maxLength = 2000;
-                area.placeholder = 'Слово или фраза';
-                area.setAttribute('aria-label', area.placeholder);
-                page.append(
-                    area,
-                    button(
-                        'Далее',
-                        () => {
-                            if (!area.value.trim()) return;
-                            pendingSave = false;
-                            resetViews();
-                            selection = { manual: true, selectedText: area.value.trim() };
-                            home();
-                            display();
-                        },
-                        'primary',
-                    ),
-                );
-                area.focus();
-            }),
-        );
-        const night = document.documentElement.dataset.theme === 'dark';
-        menu.append(
-            button(night ? 'Дневная тема' : 'Ночная тема', () => {
-                state.theme = night ? 'light' : 'dark';
+            button('Мои языки', manageLanguages, '', 'my-languages'),
+            themePicker(state, (value) => {
+                state.theme = value;
                 theme();
                 persist();
-                close();
             }),
         );
         if (state.readingHome === true)
@@ -308,7 +326,7 @@ export async function startReading({ command, reader, session, open, home, state
         if (!text) {
             $('empty').append(
                 el('h2', selection.error ? 'Выделите до 25 слов' : 'Выделите слово или фразу'),
-                el('p', 'Перевод появится здесь.', 'muted'),
+                button('Вставить текст', paste, 'soft', 'empty-paste'),
             );
             return;
         }
@@ -619,9 +637,8 @@ export async function startReading({ command, reader, session, open, home, state
     $('profiles').onclick = languageMenu;
     $('profiles').setAttribute('aria-label', 'Языки перевода');
     $('settings').onclick = options;
-    $('settings').title = 'Меню';
-    $('settings').setAttribute('aria-label', 'Меню Pontix');
-    $('settings').replaceChildren(document.createTextNode('•••'));
+    icon($('settings'), 'menu', 'Меню Pontix');
+    $('profiles').before(icon(button('', paste, '', 'paste-text'), 'paste', 'Вставить текст'));
     $('home').onclick = () => {
         close();
         home();

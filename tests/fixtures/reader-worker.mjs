@@ -167,6 +167,70 @@ switch (scenario) {
         break;
     }
     case 'access': {
+        const { validCalibreSelection, receiveCalibreSelection } = await import(
+            pathToFileURL(path.join(build, 'calibreSelection.js'))
+        );
+        const bookSender = {
+            id: 'reader',
+            tab: { active: true, id: 15 },
+            frameId: 1,
+            documentId: 'book',
+            url: 'about:srcdoc',
+            origin: 'null',
+        };
+        const bookMessage = {
+            version: 1,
+            languageCode: 'nl',
+            navigationId: 'a'.repeat(32),
+            tooLong: false,
+            selectedText: 'boek',
+            sentence: 'Een boek.',
+            start: 4,
+        };
+        assert.ok(validCalibreSelection(bookSender, 'reader', bookMessage));
+        for (const patch of [
+            { id: 'other' },
+            { frameId: 0 },
+            { tab: { active: false, id: 15 } },
+            { origin: 'https://test.invalid' },
+            { documentId: undefined },
+            { url: 'about:blank' },
+        ])
+            assert.equal(validCalibreSelection({ ...bookSender, ...patch }, 'reader', bookMessage), false);
+        for (const patch of [
+            { action: 'accountPhrase' },
+            { start: 1 },
+            { navigationId: 'bad' },
+            { tooLong: true },
+            { sentence: ' '.repeat(4001) },
+            { selectedText: '' },
+        ])
+            assert.equal(validCalibreSelection(bookSender, 'reader', { ...bookMessage, ...patch }), false);
+        const bookWrites = [];
+        let owner = null,
+            current = true;
+        const browser = {
+            runtime: { id: 'reader' },
+            storage: { session: { set: (value) => bookWrites.push(value) } },
+            tabs: {
+                sendMessage: async (id, request, options) => {
+                    assert.equal(id, 15);
+                    if (options.frameId === 0) return owner;
+                    assert.equal(options.documentId, bookSender.documentId);
+                    assert.equal(request.navigationId, bookMessage.navigationId);
+                    return { current };
+                },
+            },
+        };
+        await receiveCalibreSelection(browser, bookSender, bookMessage);
+        owner = { origin: 'https://book.test' };
+        current = false;
+        await receiveCalibreSelection(browser, bookSender, bookMessage);
+        assert.equal(bookWrites.length, 0);
+        current = true;
+        await receiveCalibreSelection(browser, bookSender, bookMessage);
+        assert.equal(bookWrites[0].sidePanel_textSelected.sourceBinding.source.kind, 'text_document');
+
         const { accessScope, selectionLanguage, translateForReader } = await import(
             pathToFileURL(path.join(build, 'html', 'readingAccess.js'))
         );
@@ -359,6 +423,7 @@ switch (scenario) {
             [entryId],
         );
         const scope = (patch = {}, account = {}) => accessScope({ ...selection, ...patch }, account)?.key;
+        assert.notEqual(scope({ calibre: true }), scope());
         assert.equal(scope(), scope({ url: 'https://book.test/other' }));
         for (const url of ['http://book.test', 'https://book.test:8443', 'https://other.book.test'])
             assert.notEqual(scope(), scope({ url }));

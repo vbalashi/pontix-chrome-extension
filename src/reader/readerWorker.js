@@ -1,3 +1,4 @@
+import { receiveCalibreSelection } from './calibreSelection.js';
 import { boundedSelectionSnapshot } from './security.js';
 import { createSelectionSourceBinding } from './sourceBinding.js';
 import { isCurrentBinding, queueSelection } from './baseWorker.js';
@@ -5,6 +6,15 @@ import { runReaderCommand, validReaderMessage } from './readerService.js';
 
 // One response per private panel port. Content scripts cannot turn a selection into an action.
 chrome.runtime.onConnect.addListener((port) => {
+    if (port.name === 'pontix-calibre-selection') {
+        port.onMessage.addListener(function once(message) {
+            port.onMessage.removeListener(once);
+            queueSelection(() => receiveCalibreSelection(chrome, port.sender, message))
+                .catch(() => {})
+                .finally(() => port.disconnect());
+        });
+        return;
+    }
     if (port.name !== 'pontix-reader-v1') return;
     let handled = false;
     port.onMessage.addListener(async (m) => {
