@@ -9,6 +9,7 @@ import {
     providers,
     defaults,
 } from './readerSettings.js';
+import { renderPhrase } from './phrasePanel.js';
 import { recentScreen } from './readerRecent.js';
 import { dictionary } from './readerDictionary.js';
 
@@ -21,6 +22,10 @@ let revision = 0,
     feedback;
 let dict;
 const profile = () => state.profiles[state.active];
+function useAlignment() {
+    const { services } = profile();
+    return services.length > 0 && services.length <= 4 && services.every(([, p]) => p === 'openai');
+}
 const media = matchMedia('(prefers-color-scheme: dark)');
 function theme() {
     document.documentElement.dataset.theme =
@@ -103,6 +108,7 @@ function explain(r) {
         missing_key: 'Добавьте личный ключ в настройках.',
         too_long: 'MyMemory поддерживает до 500 байт. Выберите более короткий отрывок.',
         same_language: 'Язык перевода совпадает с оригиналом. Попробуйте словарь.',
+        invalid_alignment: 'Не удалось связать слова с переводом. Попробуйте ещё раз.',
         no_translation: 'Сервис не вернул перевод.',
         choose_list: 'Выберите конкретную личную коллекцию.',
         collection_unavailable: 'Коллекция недоступна. Повторите поиск.',
@@ -152,7 +158,12 @@ function origin() {
     }
 }
 function consentKey() {
-    return JSON.stringify([state.source, profile().services, !!session.connected, session.user?.id || null]);
+    return JSON.stringify([
+        useAlignment() ? 'aligned-v1' : state.source,
+        profile().services,
+        !!session.connected,
+        session.user?.id || null,
+    ]);
 }
 function enabled() {
     return !!origin() && state.sites[origin()] === consentKey();
@@ -177,22 +188,33 @@ function grant() {
             'Пока панель открыта, выделение будет отправляться в эти сервисы. При смене состава профиля или аккаунта потребуется новое разрешение.',
         ),
     );
-    for (const [code, provider] of profile().services) {
+    if (useAlignment()) {
         page.append(
             el(
                 'p',
-                providers[provider] +
-                    ' · ' +
-                    code.toUpperCase() +
-                    ' — ' +
-                    (['memory', 'google'].includes(provider)
-                        ? 'только выделение'
-                        : 'выделение и предложение'),
+                'OpenAI получит выделение и предложение для перевода и подсказок к словам. Расходы зависят от объёма ответа.',
                 'muted',
             ),
         );
+    } else {
+        for (const [code, provider] of profile().services) {
+            page.append(
+                el(
+                    'p',
+                    providers[provider] +
+                        ' · ' +
+                        code.toUpperCase() +
+                        ' — ' +
+                        (['memory', 'google'].includes(provider)
+                            ? 'только выделение'
+                            : 'выделение и предложение'),
+                    'muted',
+                ),
+            );
+        }
     }
-    if (session.connected) page.append(el('p', 'Словарь 2000NL — выделение и предложение.', 'muted'));
+    if (session.connected && !useAlignment())
+        page.append(el('p', 'Словарь 2000NL — выделение и предложение.', 'muted'));
     page.append(
         el(
             'p',
@@ -262,7 +284,7 @@ function manual() {
                 snapshot = { selectedText: area.value.trim(), manual: true };
                 home();
                 update();
-                run();
+                if (!useAlignment()) run();
             },
             'primary',
         ),
@@ -383,9 +405,51 @@ async function translation(host, provider, target, rev, question) {
         host.append(d);
     }
 }
+async function alignedTranslation(rev) {
+    const text = snapshot.selectedText;
+    let context = snapshot.sentence || text;
+    let start = snapshot.sourceBinding?.charStart;
+    if (!Number.isInteger(start) || start < 0 || context.slice(start, start + text.length) !== text) {
+        start = context.indexOf(text);
+        // Never guess the occurrence of a repeated word.
+        if (start < 0 || context.lastIndexOf(text) !== start) {
+            context = text;
+            start = 0;
+        }
+    }
+    const host = $('translations'),
+        tools = $('tools');
+    const pending = el('small', 'Переводим…');
+    host.replaceChildren(pending);
+    tools.replaceChildren();
+    const response = await reader('phrase', {
+        text,
+        context,
+        start,
+        targets: profile().services.map(([target]) => target),
+    });
+    if (rev !== revision || !pending.isConnected) return;
+    if (!response.success) {
+        host.replaceChildren(el('p', explain(response), 'error'), button('Повторить', run, 'soft'));
+        return;
+    }
+    renderPhrase({
+        host,
+        heading: $('selection'),
+        tools,
+        text,
+        context,
+        result: response.result,
+        clear: () => dict.clear(),
+        lookup: session.connected
+            ? (term, language, contextText) => dict.lookup(term, language, { context: contextText })
+            : null,
+    });
+}
 function run() {
     if (!snapshot.selectedText || authPending) return;
     const rev = revision;
+    if (useAlignment()) return alignedTranslation(rev);
     const panel = $('translations');
     panel.replaceChildren();
     const grouped = new Map();
@@ -424,6 +488,7 @@ function update() {
     $('account').hidden = !session.connected && !snapshot.selectedText;
     const toolbar = $('toolbar');
     toolbar.replaceChildren();
+    toolbar.hidden = useAlignment() && !origin();
     const source = select({ auto: 'По странице', ...languages }, state.source, 'Язык оригинала');
     source.id = 'source-language';
     source.className = 'minimal';
@@ -432,10 +497,17 @@ function update() {
         await persist();
         update();
     };
-    toolbar.append(source);
-    if (snapshot.selectedText && origin())
-        toolbar.append(button(enabled() ? 'Авто ✓' : 'Авто на сайте', grant, 'muted', 'auto-site'));
-    else toolbar.append(el('span', 'Язык текста', 'muted'));
+    if (!useAlignment()) toolbar.append(source);
+    if (snapshot.selectedText && origin()) {
+        const label = useAlignment()
+            ? enabled()
+                ? 'Отключить перевод на сайте'
+                : 'Переводить при выделении…'
+            : enabled()
+              ? 'Авто ✓'
+              : 'Авто на сайте';
+        toolbar.append(button(label, grant, 'muted', 'auto-site'));
+    } else toolbar.append(el('span', 'Язык текста', 'muted'));
     $('empty').hidden = !!snapshot.selectedText;
     $('active').hidden = !snapshot.selectedText;
     for (const id of ['empty', 'selection', 'sentence', 'translations', 'dictionary', 'questions', 'tools'])
@@ -476,6 +548,19 @@ function update() {
                 el('hr'),
                 button('Войти в 2000NL', auth, 'primary', 'connect-sign-in'),
                 el('p', 'Для словаря и сохранения в личные коллекции.', 'muted'),
+            );
+        return;
+    }
+    if (useAlignment()) {
+        $('selection').textContent = snapshot.selectedText;
+        if (enabled() && !$('reading').hidden) run();
+        else
+            $('tools').append(
+                el(
+                    'small',
+                    'OpenAI получит выделение и предложение. Перевод и подсказки оплачиваются по вашему тарифу.',
+                ),
+                button('Перевести', run, 'primary', 'run'),
             );
         return;
     }

@@ -477,3 +477,27 @@ hr {
 footer:has(#recent:not([hidden])) small {
     display: none;
 }
+.phrase-gloss {
+    position: fixed;
+    z-index: 4;
+    pointer-events: none;
+    max-width: min(270px, 94vw);
+    max-height: 85vh;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--fg);
+    box-shadow: 0 6px 26px #0002;
+    border: 1px solid var(--rule);
+    border-radius: 12px;
+    padding: 10px 15px;
+}
+#selection button.aligned-word {
+    text-decoration: underline dotted var(--muted) 1px;
+    text-underline-offset: 4px;
+}
+#selection .aligned-word.chosen,
+.translated .aligned-word.chosen {
+    background: var(--soft);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+}

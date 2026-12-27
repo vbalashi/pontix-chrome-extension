@@ -60,6 +60,21 @@ function fixtureServer(dir, reader=false) {
                 res.setHeader('content-type', 'application/json');
                 res.end(JSON.stringify(payload));
             };
+            if (reader && req.headers.host === 'api.openai.com') {
+                assert.equal(url.pathname, '/v1/chat/completions');
+                assert.ok(req.headers.authorization === 'Bearer local-test');
+                let raw = '';
+                for await (const chunk of req) raw += chunk;
+                const request = JSON.parse(JSON.parse(raw).messages[1].content);
+                assert.ok(request.selection === phrase && request.sentence === sentence);
+                assert.deepEqual(request.targets, ['ru', 'en']);
+                calls.personal++;
+                const translations = [
+                    { target: 'ru', segments: [{ text: 'новая ', ids: [1] }, { text: 'книга', ids: [2] }], glosses: ['артикль', 'новая', 'книга'], note: '' },
+                    { target: 'en', segments: [{ text: 'a ', ids: [0] }, { text: 'new ', ids: [1] }, { text: 'book', ids: [2] }], glosses: ['a', 'new', 'book'], note: '' },
+                ];
+                return json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({source:'nl', translations}) } }] });
+            }
             if(reader && req.headers.host==='api.mymemory.translated.net'){
                 assert.ok(!req.headers.authorization);
                 calls.personal++;

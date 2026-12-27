@@ -13,11 +13,18 @@ def exercise(browser, path):
     page.set_default_timeout(2500)
     errors, requests = [], []
     page.on("pageerror", lambda e: errors.append(type(e).__name__))
+    # The outer offline review harness injects its own icon library. Keep the
+    # actual product fragment network-free and reject all other attempts.
+    wrapper_icon = (
+        "https://unpkg.com/lucide@1.17.0/dist/umd/lucide.js"
+        if len(sys.argv) > 1
+        else None
+    )
     page.on(
         "request",
         lambda r: (
             requests.append(r.resource_type)
-            if r.url.startswith(("http:", "https:"))
+            if r.url.startswith(("http:", "https:")) and r.url != wrapper_icon
             else None
         ),
     )
@@ -48,7 +55,54 @@ def exercise(browser, path):
         if len(sys.argv) > 1:
             root.screenshot(path=str(path.parent / (name + ".png")))
 
-    assert_result("кофейный брокер")
+    def translated():
+        return loc("#px-answer .meaning").all_text_contents()
+
+    def probe_hun():
+        hun = button("hun")
+        before = loc("#px-actions").bounding_box()["y"]
+        hun.hover()
+        tip = loc("#px-gloss")
+        assert tip.is_visible()
+        assert "их" in tip.inner_text() and "their" in tip.inner_text()
+        assert loc(".meaning .linked").all_text_contents() == ["их", "their"]
+        assert before == loc("#px-actions").bounding_box()["y"]
+        assert tip.bounding_box()["x"] >= root.bounding_box()["x"]
+        assert (
+            tip.bounding_box()["x"] + tip.bounding_box()["width"]
+            <= root.bounding_box()["x"] + root.bounding_box()["width"] + 1
+        )
+        hun.click()
+        assert translated() == ["их", "their"]
+        button("К фразе").click()
+
+    assert translated() == [
+        "но их адрес вам знать незачем",
+        "but you need not know their address",
+    ]
+    probe_hun()
+    select(1, 6, 9)
+    assert translated() == ["но их адрес нужно…", "but … need … their address"]
+    assert "niet" in loc("#px-answer .sense").inner_text()
+    probe_hun()
+    capture("fragment")
+    button("Всё предложение").click()
+    assert loc("#px-detail .sense").count() == 2
+    assert translated() == ["но их адрес нужно…", "but … need … their address"]
+    assert loc("#px-lines .on").count() == 4
+    capture("context")
+    button("Всё предложение").click()
+    select(1, 7, 8)
+    assert translated() == ["их адрес", "their address"]
+    loc(".translated-word").last.hover()
+    assert loc("#px-answer h2 .linked").inner_text() == "adres"
+    select(1, 9, 13)
+    assert translated() == ["вам знать незачем", "you need not know"]
+    button("niet").hover()
+    assert loc(".meaning .linked").all_text_contents() == ["незачем", "not"]
+    button("незачем").hover()
+    assert loc("#px-answer h2 .linked").all_text_contents() == ["behoeft", "niet"]
+    assert "need not" in loc("#px-gloss").inner_text()
     word(0, 4).click()
     assert_result("кофе")
     select(0, 2, 4)
@@ -57,9 +111,8 @@ def exercise(browser, path):
     assert_result("посредник")
     button("К фразе").click()
     assert_result("кофейный брокер")
-    button("Уточнить").click()
     button("Всё предложение").click()
-    assert loc("#px-detail .sense").count() == 1
+    assert loc("#px-detail .sense").count() == 2
     word(0, 2).click()
     button("Сохранить").click()
     word(1, 3).click()
@@ -143,12 +196,42 @@ def exercise(browser, path):
             assert_result("кофейный брокер")
             fits()
             assert round(loc("#px-actions").bounding_box()["y"]) == positions[0][3]
-            capture(f"phrase-{width}-{mode}")
+            select(1, 6, 13)
+            assert translated() == [
+                "но их адрес вам знать незачем",
+                "but you need not know their address",
+            ]
+            fits()
+            capture(f"clause-{width}-{mode}")
+            button("hun").hover()
+            capture(f"gloss-{width}-{mode}")
+            probe_hun()
             loc("#px-lang").click()
             fits()
             capture(f"languages-{width}-{mode}")
             loc("#px-menu").click()
             button("Ночная тема" if mode == "light" else "Дневная тема").click()
+    # Every contiguous multiword range returns all distinct requested outputs.
+    for code in ["de", "fr", "nl", "own"]:
+        if not frame.locator("#px-popup").is_visible():
+            frame.locator("#px-lang").click()
+        frame.locator(f'input[value="{code}"]').check()
+    frame.locator("#px-lang").click()
+    coverage = frame.evaluate("""()=>{
+    const fails=[];let count=0;
+    for(const row of document.querySelectorAll('.passage p')){
+    const nodes=row.querySelectorAll('span');
+    for(let i=0;i<nodes.length-1;i++)for(let j=i+1;j<nodes.length;j++){
+    const range=new Range();
+    range.setStart(nodes[i].firstChild,0);range.setEnd(nodes[j].firstChild,nodes[j].textContent.length);
+    getSelection().removeAllRanges();getSelection().addRange(range);
+    row.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
+    const answers=document.querySelectorAll('#px-answer .meaning');
+    if(answers.length!==5||[...answers].some(e=>!e.innerText.trim()||e.innerText==='…'))fails.push([count,i,j,answers.length]);count++
+    }
+    }return {count,fails}
+    }""")
+    assert coverage == {"count": 203, "fails": []}, coverage
     assert not errors and not requests, (errors, requests)
     context.close()
 

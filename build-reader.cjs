@@ -73,12 +73,13 @@ for (const f of [
 ])
     copy('src/scripts/' + f + '.js', f + '.js');
 copy('src/scripts/background.js', 'baseWorker.js');
-for (const f of ['readerFrames', 'readerService', 'readerProviders', 'readerWorker'])
+for (const f of ['readerFrames', 'readerService', 'readerProviders', 'phraseAnalysis', 'readerWorker'])
     copy('src/reader/' + f + '.js', f === 'readerWorker' ? 'background.js' : f + '.js');
 for (const f of [
     'sidebar.html',
     'reader.css',
     'reader.js',
+    'phrasePanel.js',
     'readerSettings.js',
     'readerDictionary.js',
     'readerRecent.js',

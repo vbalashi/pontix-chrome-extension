@@ -1,0 +1,121 @@
+// One selection, one ephemeral response. Hover, word navigation and return are local.
+import { button, el } from './readerSettings.js';
+
+export function renderPhrase({ host, heading, tools, text, context, result, clear, lookup }) {
+    const words = Array.from(text.matchAll(/[\p{L}\p{M}\p{N}]+(?:['’\-][\p{L}\p{M}\p{N}]+)*/gu));
+    const { source, translations } = result;
+    const tip = el('div', '', 'phrase-gloss');
+    tip.id = 'phrase-gloss';
+    tip.setAttribute('role', 'tooltip');
+    function hide() {
+        tip.hidden = true;
+        for (const node of document.querySelectorAll('.aligned-word.chosen')) {
+            node.classList.remove('chosen');
+            node.removeAttribute('aria-describedby');
+        }
+    }
+    function wire(node, ids) {
+        node.dataset.ids = ids.join(',');
+        node.classList.add('aligned-word');
+        const show = () => {
+            hide();
+            for (const word of document.querySelectorAll('.aligned-word')) {
+                if (word.dataset.ids.split(',').some((i) => ids.includes(Number(i))))
+                    word.classList.add('chosen');
+            }
+            tip.replaceChildren(el('strong', ids.map((id) => words[id][0]).join(' … ')));
+            for (const row of translations) {
+                const linked = row.segments
+                    .filter((segment) => segment.ids.some((id) => ids.includes(id)))
+                    .map((segment) => segment.text.trim())
+                    .join(' ');
+                const gloss =
+                    ids.length > 1 && linked ? linked : ids.map((id) => row.glosses[id]).join(' · ');
+                tip.append(el('div', row.target.toUpperCase() + '   ' + gloss));
+            }
+            node.setAttribute('aria-describedby', tip.id);
+            tip.hidden = false;
+            const r = node.getBoundingClientRect();
+            tip.style.left = Math.max(6, Math.min(innerWidth - tip.offsetWidth - 6, r.left)) + 'px';
+            tip.style.top =
+                Math.max(
+                    4,
+                    r.top > tip.offsetHeight + 8
+                        ? r.top - tip.offsetHeight - 6
+                        : Math.min(innerHeight - tip.offsetHeight - 4, r.bottom + 6),
+                ) + 'px';
+        };
+        node.onmouseenter = node.onfocus = show;
+        node.onmouseleave = node.onblur = hide;
+        node.onkeydown = (e) => {
+            if (e.key === 'Escape') {
+                e.stopPropagation();
+                hide();
+            }
+        };
+    }
+    function draw(id) {
+        hide();
+        clear();
+        heading.replaceChildren();
+        host.replaceChildren(tip);
+        tools.replaceChildren();
+        const child = id !== undefined;
+        const term = child ? words[id][0] : text;
+        if (child) {
+            heading.append(term);
+            tools.append(button('← К фразе', () => draw(), 'muted'));
+        } else {
+            let end = 0;
+            words.forEach((match, j) => {
+                const node = button(match[0], () => draw(j), 'word');
+                wire(node, [j]);
+                heading.append(text.slice(end, match.index), node);
+                end = match.index + match[0].length;
+            });
+            heading.append(text.slice(end));
+        }
+        for (const row of translations) {
+            const block = el('section', '', 'translation');
+            const body = el('div'),
+                translation = el('div', '', 'translated');
+            translation.lang = row.target;
+            translation.dir = 'auto';
+            if (child) translation.textContent = row.glosses[id];
+            else
+                for (const { text: part, ids } of row.segments) {
+                    if (!ids.length) {
+                        translation.append(part);
+                        continue;
+                    }
+                    const node =
+                        ids.length === 1 ? button(part, () => draw(ids[0]), 'word') : el('span', part);
+                    wire(node, ids);
+                    translation.append(node);
+                }
+            body.append(translation);
+            if (!child && row.note) body.append(el('p', row.note, 'muted'));
+            block.append(el('span', row.target.toUpperCase(), 'tag'), body);
+            host.append(block);
+        }
+        if (lookup) {
+            const save = button(
+                'Выбрать значение для сохранения',
+                () => {
+                    save.disabled = true;
+                    lookup(term, source, context).finally(() => {
+                        save.disabled = false;
+                    });
+                },
+                'soft',
+            );
+            host.append(save, el('small', 'Для поиска 2000NL получит выделение и предложение.'));
+        }
+        if (!child && context !== text) {
+            const d = el('details');
+            d.append(el('summary', 'Предложение в книге'), el('p', context));
+            host.append(d);
+        }
+    }
+    draw();
+}

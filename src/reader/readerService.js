@@ -7,6 +7,7 @@ import {
 } from './platformClient.js';
 import { collectionCommands } from './panelCollectionClient.js';
 import { panelCardCommands } from './panelCardClient.js';
+import { analyzePhrase, validPhrase } from './phraseAnalysis.js';
 import { providers, translatePersonal } from './readerProviders.js';
 
 const lists = new Map(collectionCommands);
@@ -14,6 +15,7 @@ const fail = (error) => ({ success: false, error });
 const bounded = (s, max) => typeof s === 'string' && s.trim() && s.length <= max;
 const lang = (s) => typeof s === 'string' && /^[a-z]{2,3}$/.test(s);
 const allowed = {
+    phrase: ['text', 'targets', 'context', 'start'],
     recent: ['ownerId', 'entryId'],
     translate: ['provider', 'text', 'target', 'context', 'question'],
     add: ['ownerId', 'entryId', 'headword', 'sourceBinding', 'listId', 'learn'],
@@ -31,11 +33,12 @@ export function validReaderMessage(m, sender, id) {
         m.version !== 1 ||
         typeof m.action !== 'string' ||
         !Object.hasOwn(allowed, m.action) ||
-        !lang(m.languageCode)
+        (m.action === 'phrase' ? m.languageCode !== undefined : !lang(m.languageCode))
     )
         return false;
     const fields = ['version', 'action', 'languageCode', ...allowed[m.action]];
     if (Object.keys(m).some((k) => !fields.includes(k))) return false;
+    if (m.action === 'phrase') return validPhrase(m);
     if (m.action === 'translate')
         return Boolean(
             providers.includes(m.provider) &&
@@ -258,6 +261,7 @@ async function apply(params, m) {
 // All windows share this worker. Serialize the read/check/create sequence per account and language.
 const jobs = new Map();
 export async function runReaderCommand(params, m) {
+    if (m.action === 'phrase') return analyzePhrase(params, m);
     if (m.action === 'translate') return translatePersonal(params, m);
     if (m.action === 'recent') return recentEntry(params, m);
     const key = m.ownerId + '|' + m.languageCode;

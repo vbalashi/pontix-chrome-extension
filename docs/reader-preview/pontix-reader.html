@@ -556,6 +556,94 @@
       min-height: 44px;
     }
   }
+  #px-reading .px-layout {
+    position: relative;
+  }
+  #px-reading .gloss {
+    position: absolute;
+    z-index: 4;
+    pointer-events: none;
+    background: var(--panel);
+    color: var(--ink);
+    border: 1px solid var(--rule);
+    border-radius: 12px;
+    padding: 10px 15px;
+    box-shadow: 0 6px 26px #0002;
+    min-width: 142px;
+    max-width: min(246px, 94%);
+    font: 15px/1.35 var(--body);
+    overflow-wrap: anywhere;
+  }
+  #px-reading .gloss strong {
+    display: block;
+    font: 500 20px/1.2 var(--book);
+    margin-bottom: 5px;
+  }
+  #px-reading .gloss-row {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    margin: 2px 0;
+  }
+  #px-reading button.translated-word {
+    font: inherit;
+    letter-spacing: inherit;
+    padding: 0;
+    min-height: 0;
+    border-radius: 4px;
+    display: inline;
+    white-space: normal;
+    text-align: left;
+  }
+  #px-reading :is(.translated-word, .token, .passage span).linked,
+  #px-reading button.linked:hover {
+    background: var(--selected);
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    text-decoration-thickness: 1px;
+    text-decoration-color: var(--pon);
+  }
+  #px-reading .sentence-block {
+    border-left: 2px solid var(--rule);
+    padding: 0 0 0 13px;
+  }
+  #px-reading .sentence-block p {
+    margin: 8px 0;
+    font-size: 15px;
+  }
+  #px-reading .sentence-block .label {
+    margin-right: 9px;
+  }
+  #px-reading .sentence-block mark {
+    background: var(--selected);
+    color: inherit;
+  }
+  #px-reading h2.long {
+    font-size: 27px;
+    line-height: 1.32;
+  }
+  #px-reading .result .meaning .translated-word {
+    font: inherit;
+    letter-spacing: inherit;
+  }
+  #px-reading #px-actions .quiet {
+    padding-left: 6px;
+    gap: 4px;
+  }
+  @container (max-width:350px) {
+    #px-reading #px-actions {
+      gap: 4px;
+    }
+    #px-reading #px-actions .quiet {
+      font-size: 12px;
+      padding-inline: 0;
+      gap: 1px;
+    }
+    #px-reading #px-actions .quiet svg {
+      width: 13px;
+    }
+  }
 </style>
 <script>
   (() => {
@@ -822,7 +910,17 @@
       'Een ouder woord voor maar.',
       'Вторая часть предложения противопоставлена первой.',
     );
-    dutch(120, 'hun', 'их', 'their', 'ihre', 'leur', 'hun', 'Geeft aan van wie het adres is.');
+    dutch(
+      120,
+      'hun',
+      'их',
+      'their',
+      'ihre',
+      'leur',
+      'hun',
+      'Geeft aan van wie het adres is.',
+      'Чей адрес? Тех самых кофейных брокеров, о которых говорит рассказчик.',
+    );
     dutch(
       121,
       'adres|hun adres',
@@ -1298,7 +1396,10 @@
     book.addEventListener('click', (e) => {
       if (justDragged || selectRange()) return;
       const [i, j] = (e.target.dataset.word || '').split('-').map(Number);
-      if (j != null) read(fromLine(i, j, j));
+      if (j != null) {
+        if (focus.line === i && focus.a !== focus.b && j >= focus.a && j <= focus.b) openWord(j - focus.a);
+        else read(fromLine(i, j, j));
+      }
     });
     document.addEventListener('selectionchange', () => {
       if (!matchMedia('(pointer:coarse)').matches) return;
@@ -1328,24 +1429,261 @@
       $('lang').setAttribute('aria-label', 'Языки ответа — ' + targets.map((t) => names[t]).join(', '));
       $('menu').replaceChildren(icon('more'));
     }
+    // Each group refers to positions in the source, independently of target order.
+    // Support discontinuous mappings (behoeft ... niet), omitted articles and repeated words.
+    const bookMaps = [
+      {
+        ru: '0:я|2,3,4:кофейный брокер|5:и|6:живу|7:на|9:Лаурирграхт|10:№|11:37',
+        en: '0:I|1:am|2,3,4:a coffee broker|5:and|6:live|7:at|11:37|9:Lauriergracht',
+        de: '0:ich|1:bin|2,3,4:Kaffeemakler|5:und|6:wohne|7,8:an der|9:Lauriergracht|11:37',
+        fr: '0:je|1:suis|2,3,4:courtier en café|5:et|6:j’habite|7,8:au|11:37|9:Lauriergracht',
+        own: '0:ik|1:ben|2,3,4:koffiemakelaar|5:en|6:woon|7:op|8:de|9:Lauriergracht|10:nummer|11:37',
+      },
+      {
+        ru: '0:они|2:тоже|3,4,5:кофейные брокеры|6:но|7:их|8:адрес|10:вам|12,13:знать|9,11:незачем',
+        en: '0:they|1:are|2:also|3,4,5:coffee brokers|6:but|10:you|9:need|11:not|12,13:know|7:their|8:address',
+        de: '0:das|1:sind|2:auch|3,4,5:Kaffeemakler|6:aber|7:ihre|8:Adresse|9:brauchen|10:Sie|11:nicht|12:zu|13:wissen',
+        fr: '0:eux|2:aussi|1:sont|3,4,5:courtiers en café|6:mais|10:vous|9,11:n’avez pas besoin|12,13:de connaître|7:leur|8:adresse',
+        own: '0:dat|1:zijn|2:ook|3,4,5:koffiemakelaars|6:maar|7:hun|8:adres|9:hoef|10:je|11:niet|12:te|13:weten',
+      },
+      {
+        ru: '0:я|1:говорил|2:с|4:посредником',
+        en: '0:I|1:spoke|2:with|3:the|4:broker',
+        de: '0:ich|1:sprach|2:mit|3:dem|4:Makler',
+        fr: '0:j’ai|1:parlé|2:avec|3:le|4:courtier',
+        own: '0:ik|1:had een gesprek|2:met|3:de|4:makelaar',
+      },
+      {
+        ru: '0:я|1:встретил|3:посредника|4:у|6:канала',
+        de: '0:ich|1:traf|2:den|3:Makler|4,5:am|6:Kanal',
+        fr: '0:j’ai|1:rencontré|2:le|3:courtier|4:près|5:du|6:canal',
+        nl: '0:ik|1:ontmoette|2:de|3:makelaar|4:bij|5:de|6:gracht',
+        own: '0:I|1:saw|2:the|3:broker|4:near|5:the|6:canal',
+      },
+      {
+        ru: '0:я|1:встретил|3:посредника|4:у|5:канала',
+        en: '0:I|1:met|2:the|3:broker|4:by the|5:canal',
+        fr: '0:j’ai|1:rencontré|2:le|3:courtier|4:près du|5:canal',
+        nl: '0:ik|1:ontmoette|2:de|3:makelaar|4:bij de|5:gracht',
+        own: '0:ich|1:begegnete|2:dem|3:Makler|4:am|5:Kanal',
+      },
+    ];
+    function sliceTranslation(line, a, b, target) {
+      const covered = (i) => i >= a && i <= b;
+      const out = [];
+      const emit = (s, ids = []) => out.push({ text: s, ids: ids.map((i) => i - a) });
+      const endCut = line === 1 && covered(9) && !covered(11);
+      const coffee = line === 0 ? 2 : 3;
+      for (const field of bookMaps[line][target].split('|')) {
+        const [keys, text] = field.split(':');
+        const all = keys.split(',').map(Number),
+          ids = all.filter(covered);
+        if (!ids.length) continue;
+        if (line <= 1 && all.length === 3 && all[0] === coffee && ids.length !== 3) {
+          const broker =
+            line === 0
+              ? ['посредник', 'broker', 'Makler', 'courtier', 'makelaar']
+              : ['посредники', 'brokers', 'Makler', 'courtiers', 'makelaars'];
+          const forms = [
+            broker,
+            ['по торговле', 'in', 'im Bereich', 'en', 'in'],
+            ['кофе', 'coffee', 'Kaffee', 'café', 'koffie'],
+          ];
+          const n = ['ru', 'en', 'de', 'fr', 'own'].indexOf(target);
+          for (const i of ids) emit(forms[i - coffee][n], [i]);
+          continue;
+        }
+        if (line === 1 && all.includes(9) && endCut) {
+          if (target === 'en' && !covered(10)) emit('…');
+          emit({ ru: 'нужно', en: 'need', de: 'brauchen', fr: 'avez besoin', own: 'hoef' }[target], [9]);
+          if (target === 'en' || target === 'fr') emit('…');
+          continue;
+        }
+        if (ids.length !== all.length) {
+          if (line === 1 && all.includes(11)) {
+            emit(target === 'fr' ? 'ne … pas' : 'не', ids);
+            continue;
+          }
+          if (line === 1 && all.includes(13) && ids[0] === 12) {
+            if (target === 'fr') emit('de', ids);
+            continue;
+          }
+          if (line === 1 && all.includes(13) && ids[0] === 13) {
+            emit(target === 'fr' ? 'connaître' : text, ids);
+            continue;
+          }
+          if (target === 'de') emit(ids[0] === all[0] ? 'an' : 'dem', ids);
+          else if (target === 'fr') emit(ids[0] === all[0] ? 'à' : 'le', ids);
+          continue;
+        }
+        if (line === 1 && target === 'ru' && ids[0] === 0 && b === 1) {
+          emit('это они', [0, 1]);
+          continue;
+        }
+        if (line === 1 && target === 'ru' && ids[0] === 10 && a === 10) {
+          emit('вы', ids);
+          continue;
+        }
+        if (line === 1 && ids[0] === 6 && out.length) out.at(-1).text += ',';
+        if (line === 0 && ids[0] === 10 && out.length && target === 'ru') out.at(-1).text += ',';
+        if (line === 0 && target === 'en' && ids[0] === 2 && !covered(1)) emit('coffee broker', ids);
+        else emit(text, ids);
+      }
+      if (endCut && !['en', 'fr'].includes(target)) out.at(-1).text += '…';
+      if (line === 1 && b === 11 && a <= 9 && target === 'ru') out.at(-1).text += '…';
+      if (!out.length) emit('…');
+      return out;
+    }
+    const slices = new Map();
+    function preparePhrases() {
+      for (const [line, str] of lines.entries()) {
+        const lang = ['nl', 'nl', 'nl', 'en', 'de'][line],
+          count = parts(str).length;
+        for (let a = 0; a < count - 1; a++)
+          for (let b = a + 1; b < count; b++) {
+            const hit = fromLine(line, a, b),
+              key = 1000 + line * 1000 + a * 30 + b;
+            const original = index.get(lang + '/' + norm(hit.text));
+            const item = { lang, key, head: hit.text, source: hit, aligned: {}, why: original?.why };
+            for (const target of Object.keys(bookMaps[line])) {
+              const units = sliceTranslation(line, a, b, target);
+              if (a === 0 && b === count - 1) {
+                units[0].text = units[0].text.slice(0, 1).toUpperCase() + units[0].text.slice(1);
+                units.at(-1).text += '.';
+              }
+              item.aligned[target] = units;
+              item[target] = units.map((u) => u.text).join(' ');
+            }
+            if (line === 1 && a <= 9 && b >= 9) {
+              item.why =
+                b < 11
+                  ? 'За выделением осталось niet («не»). Вместе с ним behoeft означает «не нужно».'
+                  : b === 13
+                    ? 'Здесь behoeft … niet значит «не нужно». Рассказчик не хочет называть адрес.'
+                    : 'Behoeft … niet значит «не нужно».';
+            }
+            if (line === 1 && a === 7 && b === 8) item.why = 'Hun указывает на других кофейных брокеров.';
+            if (original && original.key === 100) {
+              item.key = original.key;
+              item.head = original.head;
+            } else records.set(key, item);
+            slices.set(line + '/' + a + '/' + b, item);
+            if (!original || original.head === hit.text || norm(hit.text) === 'hun adres')
+              index.set(lang + '/' + norm(hit.text), item);
+          }
+      }
+    }
+    const tip = el('div', 'gloss');
+    tip.id = 'px-gloss';
+    tip.hidden = true;
+    tip.setAttribute('role', 'tooltip');
+    root.querySelector('.px-layout').append(tip);
+    let highlighted;
+    function dismiss() {
+      if (highlighted) highlighted.removeAttribute('aria-describedby');
+      highlighted = null;
+      tip.hidden = true;
+      root.querySelectorAll('.linked').forEach((e) => e.classList.remove('linked'));
+    }
+    function entryFor(j) {
+      const tokens = parts(focus.text);
+      const word = tokens[j][0];
+      const child =
+        focus.line != null
+          ? fromLine(focus.line, focus.a + j, focus.a + j)
+          : { text: word, sentence: focus.sentence || focus.text };
+      const found = resolve(word, child.sentence);
+      return { child, word, item: found.length === 1 ? found[0] : null };
+    }
+    function preview(node, j, ids = [j]) {
+      if (menu || sheet || !active || !node.isConnected) return;
+      const { item } = entryFor(j);
+      if (!item) return;
+      dismiss();
+      highlighted = node;
+      node.setAttribute('aria-describedby', 'px-gloss');
+      for (const e of root.querySelectorAll('[data-links]'))
+        if (e.dataset.links.split(',').some((k) => ids.includes(Number(k)))) e.classList.add('linked');
+      if (focus.line != null) for (const id of ids) spans[focus.line][focus.a + id].classList.add('linked');
+      const group = ids.length > 1;
+      const title = ids
+        .map((n, i) => (i === 0 ? '' : n === ids[i - 1] + 1 ? ' ' : ' … ') + entryFor(n).word)
+        .join('');
+      tip.replaceChildren(el('strong', '', title));
+      for (const k of new Set(targets.map((t) => (t === item.lang ? 'own' : t)))) {
+        const row = el('div', 'gloss-row');
+        const mapped = active.aligned?.[k]
+          ?.filter((u) => u.ids.some((id) => ids.includes(id)))
+          .map((u) => u.text)
+          .join(' ');
+        row.append(
+          el('span', 'label', (k === 'own' ? item.lang : k).toUpperCase()),
+          el('span', '', group && mapped ? mapped : item[k]),
+        );
+        tip.append(row);
+      }
+      tip.hidden = false;
+      const r = node.getBoundingClientRect(),
+        box = tip.offsetParent.getBoundingClientRect();
+      const left = Math.max(
+        9,
+        Math.min(box.width - tip.offsetWidth - 9, r.left - box.left + r.width / 2 - tip.offsetWidth / 2),
+      );
+      const above = r.top - box.top - tip.offsetHeight - 9;
+      tip.style.left = left + 'px';
+      tip.style.top =
+        (above > 4 ? above : Math.min(box.height - tip.offsetHeight - 6, r.bottom - box.top + 8)) + 'px';
+    }
+    function wire(node, ids) {
+      if (!ids.length) return;
+      node.dataset.links = ids.join(',');
+      const show = () => preview(node, ids[0], ids);
+      node.addEventListener('mouseenter', show);
+      node.addEventListener('mouseleave', dismiss);
+      node.addEventListener('focus', show);
+      node.addEventListener('blur', dismiss);
+    }
+    function renderUnits(meaning, units) {
+      meaning.replaceChildren();
+      units.forEach(({ text, ids }, n) => {
+        if (n) meaning.append(' ');
+        if (!ids.length) {
+          meaning.append(text);
+          return;
+        }
+        const b = btn(
+          text,
+          () => {
+            if (ids.length === 1) openWord(ids[0]);
+            else if (
+              focus.line != null &&
+              ids.at(-1) - ids[0] + 1 === ids.length &&
+              ids.length < parts(focus.text).length
+            )
+              read({ ...fromLine(focus.line, focus.a + ids[0], focus.a + ids.at(-1)), parent: focus });
+            else preview(b, ids[0], ids);
+          },
+          'translated-word',
+        );
+        wire(b, ids);
+        meaning.append(b);
+      });
+    }
+    function openWord(j) {
+      const { child } = entryFor(j);
+      read({ ...child, parent: focus });
+    }
+
     function heading() {
       const h = el('h2'),
         list = parts(focus.text);
       let at = 0;
+      if (focus.text.length > 23) h.classList.add('long');
       if (list.length < 2 || focus.hits) h.textContent = focus.text;
       else {
         for (const [j, m] of list.entries()) {
-          const b = btn(
-            m[0],
-            () => {
-              const child =
-                focus.line != null
-                  ? fromLine(focus.line, focus.a + j, focus.a + j)
-                  : { text: m[0], sentence: focus.sentence || focus.text };
-              read({ ...child, parent: focus });
-            },
-            'token',
-          );
+          const b = btn(m[0], () => openWord(j), 'token');
+          wire(b, [j]);
           h.append(focus.text.slice(at, m.index), b);
           at = m.index + m[0].length;
         }
@@ -1365,6 +1703,7 @@
       return b;
     }
     function answer() {
+      dismiss();
       header();
       const parent = focus.parent;
       $('back').replaceChildren();
@@ -1377,8 +1716,15 @@
       ) {
         const phrase = fromLine(focus.line, 2 + focus.line, 4 + focus.line);
         $('back').append(btn('Вся фраза', () => read(phrase), 'quiet', 'back'));
+      } else if (focus.line === 1 && focus.a === focus.b && focus.a >= 6) {
+        $('back').append(btn('Вся фраза', () => read(fromLine(1, 6, 13)), 'quiet', 'back'));
       } else if (focus.fromList) $('back').append(btn('К сохранённым', () => listPage(), 'quiet', 'back'));
-      const results = focus.chosen ? [records.get(focus.chosen)] : resolve(focus.text, focus.sentence || '');
+      const slice = slices.get([focus.line, focus.a, focus.b].join('/'));
+      const results = slice
+        ? [slice]
+        : focus.chosen
+          ? [records.get(focus.chosen)]
+          : resolve(focus.text, focus.sentence || '');
       active = results.length === 1 ? results[0] : null;
       const out = $('answer');
       out.replaceChildren(heading());
@@ -1406,23 +1752,11 @@
         return;
       }
       if (!active) {
-        if (focus.line != null) {
-          const full = fromLine(focus.line, 0, spans[focus.line].length - 1);
-          const item = resolve(full.text, full.sentence)[0];
-          out.append(
-            el('p', 'sense', 'Всё предложение'),
-            el('p', 'meaning', item[targets[0] === item.lang ? 'own' : targets[0]]),
-            btn('Разобрать предложение', () => read(full), 'quiet', 'next'),
-          );
-          if (!sessionGrant) out.append(btn('Уточнить фразу онлайн', () => privacy(true), 'quiet', 'next'));
-          else out.append(el('p', 'muted', 'В примере онлайн-перевод имитируется.'));
-        } else {
-          out.append(
-            el('p', 'sense', 'На устройстве нет такого значения.'),
-            btn('Перевести онлайн', () => privacy(true), 'quiet', 'next'),
-            btn('Изменить текст', () => manual(focus.text), 'quiet', 'paste'),
-          );
-        }
+        out.append(
+          el('p', 'sense', 'На устройстве нет такого значения.'),
+          btn('Перевести онлайн', () => privacy(true), 'quiet', 'next'),
+          btn('Изменить текст', () => manual(focus.text), 'quiet', 'paste'),
+        );
         return;
       }
       const used = new Set();
@@ -1438,7 +1772,7 @@
         if (norm(focus.text) === 'hun adres')
           str = { ru: 'их адрес', en: 'their address', de: 'ihre Adresse', fr: 'leur adresse' }[k] || str;
         const plural = norm(focus.text).startsWith('makelaars');
-        if (plural && active !== housing) {
+        if (plural && active !== housing && !active.aligned) {
           const group = words(focus.text).length > 1;
           const plurals = {
             ru: group ? 'кофейные брокеры' : 'посредники',
@@ -1464,6 +1798,7 @@
           why = 'Met de makelaar значит «с посредником». Для сделки он сводит продавца с покупателем.';
         const content = el('div'),
           meaning = el('div', 'meaning', str);
+        if (active.aligned) renderUnits(meaning, active.aligned[k]);
         meaning.lang = code;
         content.append(meaning);
         if (k === 'ru' && why) content.append(el('div', 'sense', why));
@@ -1487,17 +1822,20 @@
         'action ' + (kept ? 'saved' : 'solid'),
         kept ? 'done' : 'bookmark',
       );
-      const q = btn(
-        'Уточнить',
-        () => {
-          detail = detail === 'why' ? '' : 'why';
-          actions();
-        },
-        'action',
-      );
-      q.append(icon('down'));
-      q.setAttribute('aria-expanded', String(detail === 'why'));
-      $('actions').replaceChildren(b, q);
+      $('actions').replaceChildren(b);
+      if (focus.line != null && (focus.a !== 0 || focus.b !== spans[focus.line].length - 1)) {
+        const q = btn(
+          'Всё предложение',
+          () => {
+            detail = detail === 'context' ? '' : 'context';
+            actions();
+          },
+          'quiet',
+        );
+        q.append(icon('down'));
+        q.setAttribute('aria-expanded', String(detail === 'context'));
+        $('actions').append(q);
+      }
       const area = $('detail');
       area.replaceChildren();
       if (detail === 'kept') {
@@ -1515,44 +1853,34 @@
           ),
         );
       }
-      if (detail === 'why') {
-        const context =
-          active === housing
-            ? ''
-            : (focus.chosen && norm(focus.text) === 'met'
-                ? lines[active.lang === 'nl' ? 2 : 3]
-                : focus.sentence) ||
-              lines.find((s) => (' ' + norm(s) + ' ').includes(' ' + norm(focus.text) + ' '));
-        area.append(el('div', 'muted', names[active.lang] + ' · ' + active.head));
-        if (active.extra) area.append(el('p', '', active.extra));
-        else if (active.why && !targets.includes('ru')) area.append(el('p', '', active.why));
-        else area.append(el('p', '', active.own));
-        if (context && resolve(context, context)[0] && norm(context) !== norm(focus.text)) {
-          const full = resolve(context, context)[0];
-          const q = btn(
-            'Всё предложение',
-            () => {
-              const p = el('p', '', context);
-              p.append(el('div', 'sense', full[targets[0] === full.lang ? 'own' : targets[0]]));
-              q.replaceWith(p);
-            },
-            'question',
-          );
-          q.append(icon('down'));
-          area.append(q);
+      if (detail === 'context') {
+        const block = el('div', 'sentence-block');
+        const sentence = lines[focus.line],
+          range = parts(sentence),
+          start = range[focus.a].index,
+          stop = range[focus.b].index + range[focus.b][0].length;
+        const quote = el('p');
+        quote.append(
+          sentence.slice(0, start),
+          el('mark', '', sentence.slice(start, stop)),
+          sentence.slice(stop),
+        );
+        block.append(quote);
+        const item = slices.get([focus.line, 0, range.length - 1].join('/'));
+        for (const target of new Set(targets.map((t) => (t === item.lang ? 'own' : t)))) {
+          const p = el('p', 'sense');
+          p.append(el('span', 'label', (target === 'own' ? item.lang : target).toUpperCase()));
+          item.aligned[target].forEach(({ text, ids }, n) => {
+            if (n) p.append(' ');
+            p.append(ids.some((i) => i >= focus.a && i <= focus.b) ? el('mark', '', text) : text);
+          });
+          block.append(p);
         }
-        if (
-          (focus.line === 0 && focus.a >= 2 && focus.b <= 4) ||
-          (focus.line === 1 && focus.a >= 3 && focus.b <= 5)
-        ) {
-          const i = focus.line;
-          const full = fromLine(i, i === 0 ? 2 : 3, i === 0 ? 4 : 5);
-          if (norm(full.text) !== norm(focus.text))
-            area.append(btn(full.text, () => read(full), 'quiet', 'next'));
-        }
+        area.append(block);
       }
     }
     function popup(kind, title) {
+      dismiss();
       clearMenu();
       menu = kind;
       const node = $('popup');
@@ -1786,26 +2114,12 @@
           ),
         );
       else {
-        if (request)
-          p.append(
-            btn(
-              'Только один раз',
-              () => {
-                read(focus);
-                $('answer').lastChild.replaceWith(
-                  el('p', 'muted', 'В этом примере онлайн-перевод имитируется. Текст остался на устройстве.'),
-                );
-              },
-              'action',
-            ),
-          );
         p.append(
           btn(
             'Разрешить до закрытия панели',
             () => {
               sessionGrant = true;
-              if (request) read(focus);
-              else privacy(false);
+              privacy(false);
             },
             'action',
           ),
@@ -1821,6 +2135,10 @@
     });
     root.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
+      if (!tip.hidden) {
+        dismiss();
+        return;
+      }
       if (menu) {
         const id = menu === 'languages' ? 'lang' : 'menu';
         clearMenu();
@@ -1831,8 +2149,18 @@
         actions();
       } else if (focus.parent) read(focus.parent);
     });
+    preparePhrases();
+    for (const [i, row] of spans.entries())
+      row.forEach((s, j) => {
+        s.addEventListener('mouseenter', (e) => {
+          if (e.buttons === 0 && focus.line === i && focus.a !== focus.b && j >= focus.a && j <= focus.b)
+            preview(s, j - focus.a);
+        });
+        s.addEventListener('mouseleave', dismiss);
+      });
+    book.addEventListener('pointerdown', dismiss);
     restore(window.openai?.widgetState);
-    read(fromLine(0, 2, 4));
+    read(fromLine(1, 6, 13));
     window.addEventListener('openai:set_globals', (e) => {
       const state = e.detail?.globals?.widgetState;
       if (state) {

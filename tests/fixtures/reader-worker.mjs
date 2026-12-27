@@ -166,6 +166,104 @@ switch (scenario) {
         assert.equal(isValid({ ...translate, provider: 'other' }), false);
         break;
     }
+    case 'phrase': {
+        const input = {
+            version: 1,
+            action: 'phrase',
+            text: 'hun adres',
+            context: 'hun adres en hun adres',
+            start: 13,
+            targets: ['ru', 'en'],
+        };
+        assert.ok(isValid(input));
+        for (const patch of [
+            { start: 1 },
+            { start: -1 },
+            { source: 'nl' },
+            { languageCode: 'nl' },
+            { provider: 'google' },
+            { targets: [] },
+            { targets: ['en', 'en'] },
+            { targets: ['en', 'ru', 'nl', 'de', 'sv'] },
+            { targets: ['en', null] },
+            { targets: ['en', 'en-US'] },
+            { text: ' '.repeat(2) },
+            { context: 'x'.repeat(4001) },
+            { text: 'w '.repeat(26), context: 'w '.repeat(26), start: 0 },
+        ])
+            assert.equal(isValid({ ...input, ...patch }), false);
+        assert.equal(isValid(input, { ...panel, url: 'https://example.test/' }), false);
+        assert.equal((await run(input)).error, 'missing_key');
+        const ok = {
+            source: 'nl',
+            translations: [
+                {
+                    target: 'ru',
+                    segments: [
+                        { text: 'их ', ids: [0] },
+                        { text: 'адрес', ids: [1] },
+                    ],
+                    glosses: ['их', 'адрес'],
+                    note: '',
+                },
+                {
+                    target: 'en',
+                    segments: [{ text: 'their address', ids: [0, 1] }],
+                    glosses: ['their', 'address'],
+                    note: '',
+                },
+            ],
+        };
+        let count = 0,
+            payload = ok;
+        const service = {
+            storage: {
+                get: async (k) => {
+                    assert.equal(k, 'readerKeys');
+                    return { readerKeys: { openai: 'fixture' } };
+                },
+            },
+            fetchImpl: async (url, init) => {
+                count++;
+                assert.equal(url, 'https://api.openai.com/v1/chat/completions');
+                assert.equal(init.redirect, 'error');
+                assert.equal(init.credentials, 'omit');
+                assert.ok(init.headers.Authorization === 'Bearer fixture');
+                const body = JSON.parse(init.body),
+                    request = JSON.parse(body.messages[1].content);
+                assert.equal(body.store, false);
+                assert.ok(body.response_format.json_schema.strict);
+                assert.deepEqual(request.targets, input.targets);
+                assert.ok(
+                    request.start === 13 &&
+                        request.selection === input.text &&
+                        request.sentence === input.context,
+                );
+                assert.deepEqual(
+                    request.words.map((w) => w.id),
+                    [0, 1],
+                );
+                return response({
+                    choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(payload) } }],
+                });
+            },
+        };
+        assert.deepEqual((await runReaderCommand(service, input)).result, ok);
+        assert.equal(count, 1);
+        for (const patch of [
+            { segments: [{ text: 'bad', ids: [2] }] },
+            { segments: [{ text: 'bad', ids: [-1] }] },
+            { glosses: ['only one'] },
+            { note: 42 },
+            { target: 'en' },
+            { segments: [] },
+        ]) {
+            payload = { ...ok, translations: [{ ...ok.translations[0], ...patch }, ok.translations[1]] };
+            assert.equal((await runReaderCommand(service, input)).error, 'invalid_alignment');
+        }
+        assert.equal(writes.length, 0);
+        break;
+    }
     case 'provider': {
         let count = 0;
         const provider = {

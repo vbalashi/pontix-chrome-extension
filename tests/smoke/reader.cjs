@@ -38,6 +38,8 @@ async function run() {
                 '--ignore-certificate-errors',
                 '--host-resolver-rules=MAP api.mymemory.translated.net 127.0.0.1:' +
                     port +
+                    ', MAP api.openai.com 127.0.0.1:' +
+                    port +
                     ', MAP app.2000nl.app 127.0.0.1:' +
                     port +
                     ', MAP translate.googleapis.com 127.0.0.1:' +
@@ -72,6 +74,36 @@ async function run() {
             await worker.evaluate(() => chrome.identity.getRedirectURL()),
             'https://odbdniaogfjdkaalmomnjmlnpphhcnad.chromiumapp.org/',
         );
+        if (process.env.READER_PHRASE_SMOKE) {
+            await worker.evaluate(async () =>
+                chrome.storage.local.set({
+                    readerKeys: { openai: 'local-test' },
+                    readerPreferences: {
+                        active: 0,
+                        profiles: [
+                            {
+                                name: 'Test',
+                                services: [
+                                    ['ru', 'openai'],
+                                    ['en', 'openai'],
+                                ],
+                            },
+                        ],
+                        sites: {
+                            'http://pontix.test': JSON.stringify([
+                                'nl',
+                                [
+                                    ['ru', 'openai'],
+                                    ['en', 'openai'],
+                                ],
+                                false,
+                                null,
+                            ]),
+                        },
+                    },
+                }),
+            );
+        }
         const web = ctx.pages()[0];
         const helper = await ctx.newPage();
         await ctx.route(article, (route) =>
@@ -125,6 +157,38 @@ async function run() {
             );
         }
         console.log('Panel launched');
+        if (process.env.READER_PHRASE_SMOKE) {
+            await select(phrase);
+            assert.equal(fixture.calls.personal, 0);
+            await click('run');
+            await until('two aligned translations', () =>
+                panel.evaluate("document.querySelectorAll('.translated').length===2"),
+            );
+            await panel.evaluate(
+                "document.querySelectorAll('#selection .word')[1].dispatchEvent(new MouseEvent('mouseenter'))",
+            );
+            assert.ok(
+                await panel.evaluate(
+                    "document.querySelector('#phrase-gloss').checkVisibility() && document.querySelectorAll('.translated .chosen').length===2",
+                ),
+            );
+            await clickSelector('#selection .word:nth-of-type(2)');
+            assert.ok(
+                await panel.evaluate(
+                    "document.querySelector('#selection').textContent==='nieuw' && document.querySelector('.translated').textContent==='новая'",
+                ),
+            );
+            await clickSelector('#tools button');
+            assert.ok(await panel.evaluate("document.querySelectorAll('#selection .word').length===3"));
+            assert.equal(fixture.calls.personal, 1);
+            assert.equal(fixture.calls.lookup, 0);
+            assert.equal(fixture.actions.length, 0);
+            panel.close();
+            console.log(
+                'PASS native phrase, fresh consent, two languages, hover, child and back, one request',
+            );
+            return;
+        }
         await click('connect-sign-in');
         const consent = await target(profile, (url) => url.startsWith(origin + '/connect/authorize'));
         await consent.evaluate("document.getElementById('approve').click()");
