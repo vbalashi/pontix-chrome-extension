@@ -14,12 +14,15 @@ export async function startReading({ command, reader, session, open, home, state
     document.body.classList.add('reading-home');
     const account = () => (session.connected ? session.user?.id : null);
     const grants = new Set();
-    let alternate,
+    let parentPhrase,
+        alternate,
         expanded = false,
         plainResults,
         plainMode;
     function resetViews() {
         if (expanded) selection = alternate.selection;
+        if (parentPhrase) selection = parentPhrase.selection;
+        parentPhrase = undefined;
         expanded = false;
         alternate = undefined;
     }
@@ -222,9 +225,54 @@ export async function startReading({ command, reader, session, open, home, state
             );
         else menu.append(button('Войти в 2000nl', () => signInPage(false), '', 'account-login'));
     }
+    function snapshot() {
+        return { selection, permitted, aligned, child, plainMode, plainResults };
+    }
+
+    // Plain results have no alignment. A deliberate click translates just the word.
+    // Keep the phrase and any full sentence view for a request-free return.
+    function plainWords(input) {
+        const words = [...input.selectedText.matchAll(/[\p{L}\p{M}\p{N}]+(?:['’\-][\p{L}\p{M}\p{N}]+)*/gu)];
+        if (words.length < 2) return;
+        const heading = $('selection');
+        heading.replaceChildren();
+        let end = 0;
+        for (const match of words) {
+            const word = button(
+                match[0],
+                () => {
+                    parentPhrase = { ...snapshot(), alternate, expanded, index: match.index };
+                    alternate = undefined;
+                    expanded = false;
+                    selection = { ...input, selectedText: match[0], plainOnly: true };
+                    display({ permitted: true });
+                    $('back-phrase')?.focus({ preventScroll: true });
+                },
+                'word aligned-word',
+            );
+            word.dataset.offset = String(match.index);
+            word.title = 'Перевести слово';
+            heading.append(input.selectedText.slice(end, match.index), word);
+            end = match.index + match[0].length;
+        }
+        heading.append(input.selectedText.slice(end));
+    }
+
+    function toPhrase() {
+        const view = parentPhrase;
+        parentPhrase = undefined;
+        selection = view.selection;
+        alternate = view.alternate;
+        expanded = view.expanded;
+        display(view);
+        $('selection')
+            .querySelector('[data-offset="' + view.index + '"]')
+            ?.focus({ preventScroll: true });
+    }
+
     function changeScope() {
         // Keep only these two views until the page selection or account changes.
-        const previous = { selection, permitted, aligned, child, plainMode, plainResults };
+        const previous = snapshot();
         const next = alternate || { selection: sentenceSelection(selection), permitted: true };
         alternate = previous;
         expanded = !expanded;
@@ -288,7 +336,9 @@ export async function startReading({ command, reader, session, open, home, state
             }
             actions.append(button('С пояснением', () => signInPage(false), 'muted', 'explain-selection'));
         };
-        if (!pendingSave && (expanded || sentenceSelection(selection))) {
+        if (parentPhrase) {
+            controls.append(button('← К фразе', toPhrase, 'back-phrase', 'back-phrase'));
+        } else if (!pendingSave && (expanded || sentenceSelection(selection))) {
             const clipped = selection.sentence?.length >= 498;
             const label = clipped ? 'Весь фрагмент ↗' : 'Всё предложение ↗';
             const toggle = button(expanded ? '← К выделению' : label, changeScope, '', 'sentence-toggle');
@@ -304,7 +354,7 @@ export async function startReading({ command, reader, session, open, home, state
         note.hidden = true;
         note.id = 'translation-info';
         const policy = connected
-            ? '2000nl передаёт ИИ выделение и предложение для контекста. Ответ хранится в 2000nl 30 дней.'
+            ? '2000nl передаёт ИИ выделение и предложение для контекста. Перевод может сохраняться в аккаунте для повторного чтения.'
             : 'Google получает только текст, который вы переводите.';
         if (scope && !pendingSave) {
             const auto = button(
@@ -433,6 +483,11 @@ export async function startReading({ command, reader, session, open, home, state
             actions.replaceChildren();
             const reply = await loadAligned({ reader, selection: input, ownerId, targets: missing, current });
             if (!reply || !current() || expired(reply)) return;
+            if (reply.success && reply.result.translatedText) {
+                plainResults.set(reply.result.target, reply);
+                renderTranslations(saveAfter, true);
+                return;
+            }
             if (
                 !reply.success ||
                 reply.result.status === 'pending' ||
@@ -457,10 +512,6 @@ export async function startReading({ command, reader, session, open, home, state
                                 aligned = child = undefined;
                                 panel.replaceChildren();
                                 renderTranslations(false, true);
-                                if (!expanded && input.sourceBinding)
-                                    actions.append(
-                                        button('Сохранить', () => choose(), 'primary', 'save-meaning'),
-                                    );
                             },
                             'muted',
                         ),
@@ -501,6 +552,13 @@ export async function startReading({ command, reader, session, open, home, state
         if (panel.dataset.revision !== String(revision)) {
             panel.dataset.revision = String(revision);
             detected = selectionLanguage(selection, (text) => chrome.i18n.detectLanguage(text));
+            if (account()) {
+                plainWords(selection);
+                if (selection.sourceBinding && !expanded) {
+                    actions.append(button('Сохранить', () => choose(), 'primary', 'save-meaning'));
+                    if (saveAfter) choose();
+                }
+            }
         }
         const rev = revision,
             id = account(),
@@ -581,6 +639,7 @@ export async function startReading({ command, reader, session, open, home, state
             const info = controls.querySelector('.info-button[aria-expanded="true"]');
             if (info) info.click();
             else if (!menu.hidden) close();
+            else if (parentPhrase && !$('reading').hidden) toPhrase();
             else home();
         }
     });

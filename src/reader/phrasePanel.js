@@ -75,7 +75,12 @@ export function renderPhrase({
         const term = child ? words[id][0] : text;
         if (child) {
             heading.append(term);
-            tools.append(button('← К фразе', () => draw(), 'muted'));
+            const back = button('← К фразе', () => {
+                draw();
+                heading.querySelectorAll('.word')[id]?.focus({ preventScroll: true });
+            }, 'muted');
+            tools.append(back);
+            back.focus({ preventScroll: true });
         } else {
             let end = 0;
             if (onView && words.length === 1) {

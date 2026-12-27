@@ -243,7 +243,9 @@ switch (scenario) {
         assert.equal(sentenceSelection({ ...selection, sentence: 'huis '.repeat(25) }).plainOnly, false);
         assert.equal(sentenceSelection({ ...selection, sentence: 'huis '.repeat(26) }).plainOnly, true);
         assert.deepEqual(phraseInput(sentenceSelection(repeat)), {
-            text: repeat.sentence, context: repeat.sentence, start: 0,
+            text: repeat.sentence,
+            context: repeat.sentence,
+            start: 0,
         });
         const input = phraseInput(repeat);
         assert.equal(input.start, 7);
@@ -279,6 +281,7 @@ switch (scenario) {
                     contextText: repeat.sentence,
                     start: 7,
                     targets: rich.targets,
+                    targetLanguageCode: rich.targets[0],
                 });
                 return response({
                     format: 'reader-v1',
@@ -305,6 +308,29 @@ switch (scenario) {
         assert.equal(aligned.result.translations.length, 2);
         assert.equal(idx, 1);
         assert.equal((await runReaderCommand(alignedParams, rich)).error, 'invalid_alignment');
+        const oldReply = (extra) =>
+            runReaderCommand(
+                {
+                    ...params,
+                    fetchImpl: async () =>
+                        response({
+                            status: 'ready',
+                            targetLanguageCode: 'ru',
+                            translatedText: 'result',
+                            translationPolicyVersion: 'platform-text-translation-v3',
+                            ...extra,
+                        }),
+                },
+                rich,
+            );
+        assert.equal((await oldReply({})).result.translatedText, 'result');
+        for (const patch of [
+            { format: 'reader-v1' },
+            { targetLanguageCode: 'en' },
+            { translatedText: '' },
+            { translationPolicyVersion: 'wrong' },
+        ])
+            assert.equal((await oldReply(patch)).error, 'invalid_alignment');
         const queries = [];
         const forms = await runReaderCommand(
             {

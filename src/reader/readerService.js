@@ -286,10 +286,38 @@ export async function runReaderCommand(params, m) {
                 contextText: m.context,
                 start: m.start,
                 targets: m.targets,
+                // On the single-target platform release this prevents using the account default.
+                targetLanguageCode: m.targets[0],
             },
             'platform_translation_failed',
         );
         if (!reply.success) return reply;
+        const legacy = reply.result;
+        if (
+            legacy?.format === undefined &&
+            legacy?.translationPolicyVersion === 'platform-text-translation-v3' &&
+            legacy.targetLanguageCode === m.targets[0]
+        ) {
+            if (
+                legacy.status === 'pending' &&
+                Number.isSafeInteger(legacy.retryAfterMs) &&
+                legacy.retryAfterMs > 0
+            )
+                return { success: true, result: { status: 'pending', retryAfterMs: legacy.retryAfterMs } };
+            if (legacy.status === 'ready' && bounded(legacy.translatedText, 16000)) {
+                return {
+                    success: true,
+                    result: {
+                        status: 'ready',
+                        target: m.targets[0],
+                        translatedText: legacy.translatedText,
+                        ...(bounded(legacy.translatorComment, 4000)
+                            ? { translatorComment: legacy.translatorComment }
+                            : {}),
+                    },
+                };
+            }
+        }
         const result = parseAccountPhrase(reply.result, m);
         return result ? { success: true, result } : fail('invalid_alignment');
     }

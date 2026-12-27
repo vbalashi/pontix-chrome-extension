@@ -282,6 +282,17 @@ function fixtureServer(dir, reader=false) {
             if (url.pathname === '/api/platform/v1/text-translation') {
                 calls.translate++;
                 if(reader&&process.env.READER_ACCESS_SMOKE){
+                    // DB468 accepts only the singular target and ignores Reader's extra fields.
+                    if (body.text === phrase || (body.text === word && !body.format)) {
+                        assert.equal(body.contextText, sentence);
+                        assert.ok(['ru', 'en'].includes(body.targetLanguageCode));
+                        if (body.format) assert.equal(body.targetLanguageCode, body.targets[0]);
+                        return json({
+                            status: 'ready', translationPolicyVersion: 'platform-text-translation-v3',
+                            targetLanguageCode: body.targetLanguageCode,
+                            translatedText: (body.text === phrase ? 'phrase ' : 'word ') + body.targetLanguageCode,
+                        });
+                    }
                     if (body.text === longSentence) {
                         assert.equal(body.contextText, longSentence);
                         assert.equal(body.format, undefined);

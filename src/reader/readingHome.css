@@ -180,7 +180,8 @@
     color: var(--muted);
     padding: 5px 0;
 }
-.reading-controls #sentence-toggle {
+.reading-controls #sentence-toggle,
+.reading-controls #back-phrase {
     margin-right: auto;
 }
 .reading-controls .auto-read {

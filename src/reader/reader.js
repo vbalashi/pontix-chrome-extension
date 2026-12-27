@@ -604,12 +604,18 @@ async function start() {
     ]);
     if (prefs.readerPreferences?.profiles?.length) Object.assign(state, prefs.readerPreferences);
     Object.assign(session, result?.session);
-    // Keep an explicitly configured personal workflow intact on upgrade.
+    // Connected 2.0.1 readers start on the new panel once. Keep personal profiles
+    // available, but never inherit an automatic grant for the previous provider.
     const existing = prefs.readerPreferences;
     const customized =
         existing?.profiles?.length &&
         (existing.active !== 0 || JSON.stringify(existing.profiles) !== JSON.stringify(defaults.profiles));
-    if (!customized || existing?.readingHome === true)
+    if (customized && session.connected && existing.readingHome === undefined) {
+        state.readingHome = true;
+        state.sites = {};
+        await chrome.storage.local.set({ readerPreferences: state });
+    }
+    if (!customized || state.readingHome === true)
         return startReading({ command, reader, session, open, home, state, theme, toast });
     $('profiles').onclick = views.profiles;
     $('settings').onclick = views.settings;

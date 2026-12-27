@@ -77,6 +77,7 @@ export async function loadAligned({ reader, selection, ownerId, targets, current
             current,
         );
         if (!reply?.success || reply.result.status === 'pending') return reply;
+        if (reply.result.translatedText) return reply;
         if (source && source !== reply.result.source) return { success: false, error: 'invalid_alignment' };
         source = reply.result.source;
         translations.push(...reply.result.translations);

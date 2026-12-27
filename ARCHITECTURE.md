@@ -158,8 +158,12 @@ Chrome storage namespace in the same profile. See the
   contain the selection only. Signed-in translations use the account-bound
   platform route with sentence context. The worker validates the occurrence,
   the ordered target set and all linked word IDs in the reader-v1 projection.
-  The panel holds the current result in memory. Server retention is 30 days.
-  Errors never switch recipients. Plain translation requires explicit intent.
+  A matching single-target platform-text-translation-v3 success supplies the
+  first requested translation on older deployments. Only the remaining targets
+  need separate calls to that same platform. No alignment is inferred. A click
+  requests a word separately. Errors never switch recipients or automatically
+  trigger plain fallback. Only reader-v1 deployments guarantee the new 30-day
+  cache policy. The open panel retains only the current selection and its views.
   `readingLibrary.js` projects local addition receipts and offers existing
   meanings only after explicit intent. The standard smoke uses a personalized
   profile. Set `READER_ACCESS_SMOKE=1` for the default panel and

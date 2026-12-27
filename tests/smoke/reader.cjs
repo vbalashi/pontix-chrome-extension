@@ -328,6 +328,22 @@ async function run() {
                 ),
             );
             assert.equal(fixture.calls.translate, 2);
+            await select(phrase);
+            await click('run');
+            const rows = (expected) =>
+                until('legacy multilingual response', () =>
+                    panel.evaluate(
+                        "Array.from(document.querySelectorAll('.translated'), node => node.innerText).join(',') === " +
+                            JSON.stringify(expected),
+                    ),
+                );
+            await rows('phrase en,phrase ru');
+            assert.equal(fixture.calls.translate, 4);
+            await clickSelector('#selection .word:last-of-type');
+            await rows('word en,word ru');
+            await click('back-phrase');
+            await rows('phrase en,phrase ru');
+            assert.equal(fixture.calls.translate, 6);
             await select(word);
             await click('run');
             await until('account translation and notes', () =>
@@ -336,7 +352,7 @@ async function run() {
                 ),
             );
             assert.equal(fixture.calls.personal, 6);
-            assert.equal(fixture.calls.translate, 3);
+            assert.equal(fixture.calls.translate, 7);
             await click('sentence-toggle');
             await until('whole sentence in both languages', () =>
                 panel.evaluate(
@@ -355,7 +371,7 @@ async function run() {
             await click('sentence-toggle');
             await click('follow-site');
             await click('follow-site');
-            assert.equal(fixture.calls.translate, 4);
+            assert.equal(fixture.calls.translate, 8);
             assert.equal(fixture.calls.lookup, 0);
             assert.equal(fixture.collections.added, 0);
             await click('save-meaning');
