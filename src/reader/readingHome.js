@@ -22,6 +22,16 @@ import {
 } from './readingPresentation.js';
 
 const $ = (id) => document.getElementById(id);
+// Both translation modes use the same platform. A service outage cannot
+// be fixed by retrying the same request without word alignment.
+const unavailable = (reply) => [502, 503, 504].includes(reply.status);
+function translationProblem(reply, account, fallback) {
+    if (reply.status === 429) return 'Слишком много запросов. Попробуйте позже.';
+    if (account && unavailable(reply)) return '2000nl временно недоступен. Попробуйте позже.';
+    if (reply.result?.status === 'pending') return 'Перевод ещё готовится.';
+    return fallback;
+}
+
 export async function startReading({ command, reader, session, open, home, state, theme, toast }) {
     document.body.classList.add('reading-home');
     const account = () => (session.connected ? session.user?.id : null);
@@ -747,17 +757,12 @@ export async function startReading({ command, reader, session, open, home, state
                 reply.result.status === 'pending' ||
                 (aligned && aligned.source !== reply.result.source)
             ) {
-                const msg =
-                    reply.status === 429
-                        ? 'Слишком много запросов. Попробуйте позже.'
-                        : reply.result?.status === 'pending'
-                          ? 'Перевод ещё готовится.'
-                          : 'Не удалось разобрать выделение.';
+                const msg = translationProblem(reply, ownerId, 'Не удалось разобрать выделение.');
                 panel.replaceChildren(
                     el('p', msg, 'muted'),
                     button('Повторить', () => alignedView(ownerId), 'soft'),
                 );
-                if (reply.status !== 429)
+                if (reply.status !== 429 && !unavailable(reply))
                     panel.append(
                         button(
                             'Обычный перевод',
@@ -859,11 +864,7 @@ export async function startReading({ command, reader, session, open, home, state
                     body.replaceChildren(
                         el(
                             'p',
-                            reply.status === 429
-                                ? 'Слишком много запросов. Попробуйте позже.'
-                                : reply.result?.status === 'pending'
-                                  ? 'Перевод ещё готовится.'
-                                  : 'Перевод недоступен.',
+                            translationProblem(reply, id, 'Перевод недоступен.'),
                             'muted',
                         ),
                         button('Повторить', load, 'soft'),

@@ -447,6 +447,11 @@ function fixtureServer(dir, reader=false) {
                 return;
             }
             if (url.pathname === '/api/platform/v1/text-translation') {
+                if (calls.outage) {
+                    calls.failedTranslations = (calls.failedTranslations || 0) + 1;
+                    res.writeHead(503, { 'Content-Type': 'text/plain' }).end('Temporarily unavailable');
+                    return;
+                }
                 calls.translate++;
                 if(reader&&process.env.READER_ACCESS_SMOKE){
                     if (Object.hasOwn(projections, body.text)) {

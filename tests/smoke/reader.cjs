@@ -503,7 +503,19 @@ async function run() {
             );
             assert.equal(fixture.calls.translate, 2);
             await select(phrase);
+            fixture.calls.outage = true;
             await click('run');
+            await waitFor('#translations button');
+            assert.ok(
+                await panel.evaluate(`document.querySelector('#translations').textContent.includes('2000nl временно недоступен') &&
+                document.querySelectorAll('#translations button').length===1 &&
+                document.querySelector('#translations button').textContent==='Повторить'`),
+            );
+            await shot('service-unavailable');
+            assert.equal(fixture.calls.failedTranslations, 1);
+            assert.equal(fixture.calls.lookup, 0);
+            fixture.calls.outage = false;
+            await clickSelector('#translations button');
             const rows = (expected) =>
                 until('legacy multilingual response', () =>
                     panel.evaluate(
