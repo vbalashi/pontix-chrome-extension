@@ -1,4 +1,5 @@
 // One selection, one ephemeral response. Hover, word navigation and return are local.
+import { putEmphasis } from './readingPresentation.js';
 import { button, el } from './readerSettings.js';
 
 // One visible explanation follows the first target, independent of response
@@ -14,9 +15,11 @@ export function syncNotes(host, targets, getNote) {
             continue;
         }
         const collapsed = index > 0;
-        if (old && old.textContent === notes[index] && !!old.closest('details') === collapsed) continue;
+        if (old && old.dataset.original === notes[index] && !!old.closest('details') === collapsed) continue;
         (old?.closest('details') || old)?.remove();
-        const note = el('p', notes[index], 'muted reading-note');
+        const note = el('p', '', 'muted reading-note');
+        note.dataset.original = notes[index];
+        putEmphasis(note, notes[index]);
         note.lang = target;
         note.dir = 'auto';
         const body = block.lastElementChild;

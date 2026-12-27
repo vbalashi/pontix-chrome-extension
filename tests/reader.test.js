@@ -39,6 +39,7 @@ test('Reader is independent of the legacy build, with the registered Chrome iden
     expect(fs.readFileSync(path.join(project, 'src/scripts/platformClient.js'), 'utf8')).toContain(
         "DEFAULT_2000NL_CLIENT_ID = 'pontix_chrome'",
     );
+    expect(manifest.optional_permissions).toEqual(['clipboardRead']);
     expect(manifest.permissions.sort()).toEqual([
         'activeTab',
         'contextMenus',
@@ -85,4 +86,8 @@ test.each([
     'generated',
 ])('packaged Reader worker • %s', (scenario) => {
     execFileSync(process.execPath, [path.join(__dirname, 'fixtures', 'reader-worker.mjs'), build, scenario]);
+});
+
+test('Reader validates sentence ranges, separates meanings and displays untrusted notes as text', () => {
+    execFileSync(process.execPath, [path.join(__dirname, 'fixtures', 'reader-presentation.mjs'), build]);
 });

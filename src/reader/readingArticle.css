@@ -1,0 +1,252 @@
+:root {
+    --sense-surface: #f1f0eb;
+    --sense-link: #116b55;
+    --sense-bg: #e4e4e2;
+    --sense-fg: #0c614e;
+    --sense-hover: #dadbd9;
+    --sense-press: #d0d1cf;
+}
+:root[data-theme='dark'] {
+    --sense-surface: #27272c;
+    --sense-link: #80dbbc;
+    --sense-bg: #343539;
+    --sense-fg: #87d9bc;
+    --sense-hover: #3c3d41;
+    --sense-press: #45464a;
+}
+.reading-home #dictionary:not(:empty) {
+    border: 0;
+    padding: 0;
+    margin-top: 21px;
+}
+.sense-box,
+.sense-option {
+    color: var(--fg);
+    background: var(--sense-surface);
+    border-radius: 12px;
+    padding: 15px;
+    overflow-wrap: anywhere;
+    scroll-margin: 10px 0 18px;
+}
+.sense-box {
+    font:
+        400 14px/1.49 Inter,
+        system-ui,
+        sans-serif;
+}
+.sense-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 8px;
+    min-height: 28px;
+    margin-bottom: 6px;
+}
+.sense-caption {
+    text-transform: uppercase;
+    font:
+        600 10.5px/1.4 Inter,
+        system-ui,
+        sans-serif;
+    letter-spacing: 0.8px;
+    color: var(--muted);
+}
+.sense-list > .sense-header {
+    flex-wrap: wrap;
+}
+.sense-list > .sense-header > .sense-caption {
+    font-size: 11px;
+    letter-spacing: 1.35px;
+}
+.sense-list .sense-row + .sense-row {
+    margin-top: 6px;
+}
+.sense-link {
+    color: var(--sense-link);
+    font-size: 13px;
+    font-weight: 550;
+    line-height: 1.35;
+    min-height: 26px;
+    padding: 3px 0;
+    text-align: right;
+}
+button.sense-link:hover:not(:disabled) {
+    background: transparent;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.sense-box > .sense-translate {
+    margin-top: 8px;
+}
+.sense-box select {
+    margin-top: 12px;
+}
+.sense-name {
+    display: block;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.38;
+}
+.sense-lemma {
+    font: 500 21px/1.25 var(--serif);
+    margin: 3px 0 8px;
+}
+.sense-definition {
+    font: 500 18px/1.25 var(--serif);
+    margin: 12px 0 4px;
+}
+.sense-header + .sense-definition,
+.sense-definition:first-child {
+    margin-top: 0;
+}
+.sense-description,
+.sense-notice,
+.sense-summary,
+.sense-example-translation,
+.sense-loading {
+    color: var(--muted);
+}
+.sense-notice:not(:empty) {
+    margin-top: 12px;
+    font-size: 13px;
+}
+.sense-notice:first-child {
+    margin-top: 0;
+}
+.sense-sample {
+    margin-top: 15px;
+    padding-left: 12px;
+    border-left: 2px solid var(--sense-link);
+}
+.sense-example {
+    font: 500 17px/1.28 var(--serif);
+}
+.sense-summary,
+.sense-example-translation {
+    display: block;
+    margin-top: 3px;
+    font-weight: 400;
+    font-size: 13px;
+    line-height: 1.49;
+}
+button.sense-option {
+    padding: 12px;
+    width: 100%;
+    border-radius: 9px;
+    text-align: left;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+}
+.sense-option .sense-name {
+    font-size: 14px;
+    font-weight: 560;
+}
+.sense-arrow {
+    color: var(--muted);
+    font-size: 18px;
+}
+.sense-already,
+.sense-context {
+    display: block;
+    color: var(--sense-link);
+    font-size: 12px;
+    font-weight: 500;
+    margin-top: 5px;
+}
+.sense-context {
+    margin: 0 0 5px;
+}
+button.sense-option:hover:not(:disabled) {
+    background: var(--sense-surface);
+    box-shadow: inset 0 0 0 1px var(--sense-link);
+}
+button.sense-action {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 10px 5px;
+    margin-top: 16px;
+    border-radius: 9px;
+    min-height: 43px;
+    text-align: center;
+    background: var(--sense-bg);
+    color: var(--sense-fg);
+    font:
+        550 14px/1.35 Inter,
+        system-ui,
+        sans-serif;
+    transition:
+        color 0.14s ease,
+        background-color 0.14s ease;
+}
+button.sense-action:hover:not(:disabled) {
+    background: var(--sense-hover);
+}
+button.sense-action:active:not(:disabled) {
+    background: var(--sense-press);
+}
+button.sense-action[aria-busy],
+button.sense-action[aria-busy]:hover:not(:disabled) {
+    cursor: progress;
+    background: var(--sense-bg);
+    color: var(--muted);
+}
+button.sense-saved {
+    color: var(--muted);
+    background: transparent;
+    font-weight: 500;
+}
+button.sense-saved:hover:not(:disabled) {
+    background: var(--sense-bg);
+}
+.sense-tick {
+    color: var(--sense-fg);
+    font-weight: 650;
+}
+.sense-loading {
+    min-height: 180px;
+}
+.sense-loading > div {
+    height: 13px;
+    margin-top: 12px;
+    border-radius: 5px;
+    background: var(--rule);
+    animation: sense-pulse 1s infinite alternate;
+}
+.sense-loading > div:nth-child(2) {
+    width: 66%;
+}
+.sense-loading > div:last-child {
+    width: 85%;
+}
+@keyframes sense-pulse {
+    to {
+        opacity: 0.4;
+    }
+}
+@media (max-width: 319px) {
+    .sense-box {
+        padding: 12px;
+    }
+    .sense-header {
+        gap: 3px;
+    }
+    .sense-header .sense-link {
+        font-size: 12px;
+    }
+    button.sense-action {
+        font-size: 13px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    button.sense-action {
+        transition: none;
+    }
+    .sense-loading > div {
+        animation: none;
+    }
+}

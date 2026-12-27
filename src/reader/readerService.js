@@ -1,4 +1,11 @@
-import { validActionBinding, validUuid, validPanelDraft } from './security.js';
+import { validActionBinding, validUuid } from './security.js';
+import {
+    meaningTranslation,
+    prepareArticle,
+    recentArticle,
+    translatedDraftOverlay,
+    validArticleDraft,
+} from './readerArticles.js';
 import {
     getPanelEntry,
     lookupPanelDictionary,
@@ -22,7 +29,8 @@ const allowed = {
     meaningTranslation: ['ownerId', 'entryId', 'target', 'observeOnly'],
     accountPhrase: ['ownerId', 'text', 'targets', 'context', 'start'],
     phrase: ['text', 'targets', 'context', 'start'],
-    recent: ['ownerId', 'entryId'],
+    recent: ['ownerId', 'entryId', 'target'],
+    articleDraft: ['ownerId', 'headword', 'sourceBinding', 'context', 'target'],
     translate: ['provider', 'text', 'target', 'context', 'question'],
     add: ['ownerId', 'entryId', 'headword', 'sourceBinding', 'listId', 'learn'],
     generated: ['ownerId', 'headword', 'sourceBinding', 'draft', 'listId'],
@@ -72,7 +80,10 @@ export function validReaderMessage(m, sender, id) {
                 (m.context === undefined || bounded(m.context, 4000)) &&
                 (m.question === undefined || (m.provider === 'openai' && bounded(m.question, 500))),
         );
-    if (m.action === 'recent') return Boolean(bounded(m.ownerId, 128) && validUuid(m.entryId));
+    if (m.action === 'recent')
+        return Boolean(
+            bounded(m.ownerId, 128) && validUuid(m.entryId) && (m.target === undefined || lang(m.target)),
+        );
     if (
         !bounded(m.ownerId, 128) ||
         !validActionBinding(m.sourceBinding) ||
@@ -80,9 +91,11 @@ export function validReaderMessage(m, sender, id) {
         (m.listId !== undefined && !validUuid(m.listId))
     )
         return false;
+    if (m.action === 'articleDraft')
+        return Boolean(lang(m.target) && bounded(m.context, 4000) && m.headword.split(/\s+/u).length <= 25);
     if (m.action === 'generated')
         return (
-            validPanelDraft(m.draft) &&
+            validArticleDraft(m.draft) &&
             m.draft.ownerId === m.ownerId &&
             m.draft.headword === m.headword &&
             m.draft.languageCode === m.languageCode
@@ -138,7 +151,12 @@ async function destination(params, m) {
         : fail('choose_list');
 }
 
-const createsEntry = (m) => ['create', 'createFragment', 'generated'].includes(m.action);
+// A spelling suggestion must resolve to a real dictionary record. It is not
+// evidence of a particular sense, and it never changes the displayed selection.
+function spellingCandidate(text, language) {
+    if (language === 'nl' && /^koffi$/iu.test(text.trim())) return 'koffie';
+}
+const createsEntry = (m) => ['create', 'createFragment', 'generated', 'articleDraft'].includes(m.action);
 async function checkEntry(params, m) {
     const search = { ...params, query: m.headword, languageCode: m.languageCode, includeTranslations: false };
     if (!createsEntry(m)) return lookupPanelDictionary(search);
@@ -148,15 +166,22 @@ async function checkEntry(params, m) {
     const items = response.result.items;
     if (
         !Array.isArray(items) ||
-        items.some((i) => !bounded(i?.entry?.headword, 2000) || !bounded(i?.match?.relation, 64))
+        items.some(
+            (i) =>
+                !bounded(i?.entry?.headword, 2000) ||
+                !bounded(i?.match?.relation, 64) ||
+                !validUuid(i.entry.id) ||
+                i.entry.languageCode !== m.languageCode,
+        )
     )
         return fail('invalid_lookup_response');
-    return {
-        success: true,
-        result: {
-            items: items.map((i) => ({ headword: i.entry.headword, matchRelation: i.match.relation })),
-        },
-    };
+    const rows = items.map((i) => ({ headword: i.entry.headword, matchRelation: i.match.relation }));
+    if (!conflicts(rows, m.headword)) {
+        if (items.length >= 10) return fail('incomplete_lookup');
+        const spelling = spellingCandidate(m.headword, m.languageCode);
+        if (spelling) return checkEntry(params, { ...m, headword: spelling });
+    }
+    return { success: true, result: { items: rows } };
 }
 const findExact = (items, m) =>
     items.find(
@@ -190,6 +215,7 @@ async function recentEntry(params, m) {
     const entry = reply.result.item?.entry;
     if (entry?.id !== m.entryId || entry.languageCode !== m.languageCode || !bounded(entry.headword, 1000))
         return fail('entry_unavailable');
+    if (m.target) return recentArticle(params, m, reply.result.item);
     const text = (value) => (typeof value === 'string' ? value.slice(0, 4000) : '');
     const content = entry.content;
     return {
@@ -235,6 +261,7 @@ async function apply(params, m) {
         // A newly found form or an existing definition always sends the reader back to the matches.
         if (conflicts(before.result.items, headword)) return fail('existing_entry');
     } else if (!item?.canCollect) return fail('entry_unavailable');
+    if (m.action === 'articleDraft') return prepareArticle(request, m);
     const dest = await destination(request, m);
     if (!dest.success) return dest;
     const listId = dest.result.listId;
@@ -246,7 +273,10 @@ async function apply(params, m) {
         if (conflicts(last.result.items, headword)) return fail('existing_entry');
         const reply =
             m.action === 'generated'
-                ? await panelCardCommands.get('platformSaveDraft')(request, m)
+                ? await panelCardCommands.get('platformSaveDraft')(
+                      { ...request, draftTranslation: translatedDraftOverlay(m.draft) },
+                      m,
+                  )
                 : await postPlatformQuery(
                       request,
                       '/api/platform/v1/actions',
@@ -287,7 +317,7 @@ async function apply(params, m) {
                   sourceBinding,
               })
               .catch(() => fail('refresh_entry'));
-    if (!added.success) return created ? fail('created_not_collected') : added;
+    if (!added.success) return created ? { ...fail('created_not_collected'), entryId } : added;
     // Never retry a successful server write because local recent-activity storage was full.
     let recentFailed = false;
     if (!added.result.already)
@@ -310,6 +340,66 @@ async function apply(params, m) {
         success: true,
         result: { entryId, listId, created, recentFailed, already: !!added.result.already },
     };
+}
+
+async function readingLookup(params, m) {
+    const request = {
+        ...params,
+        expectedUserId: m.ownerId,
+        query: m.text,
+        readingTarget: m.target,
+        contextText: m.context,
+        languageCode: m.languageCode === 'auto' ? undefined : m.languageCode,
+    };
+    const result = await lookupPanelDictionary(request);
+    if (!result.success) return result;
+    const items = result.result.items;
+    if (!conflicts(items, m.text)) {
+        if (items.length >= 10) return fail('incomplete_lookup');
+        const spelling = spellingCandidate(m.text, m.languageCode);
+        if (spelling) {
+            const next = await lookupPanelDictionary({ ...request, query: spelling });
+            if (!next.success) return next;
+            if (next.result.items.length >= 10 && !conflicts(next.result.items, spelling))
+                return fail('incomplete_lookup');
+            for (const item of next.result.items) items.push({ ...item, suggestedForm: true });
+        }
+    }
+    // A single canonical lookup can verify several senses of the same word.
+    // Only keep the IDs actually returned by the first form lookup.
+    const canonical = new Map();
+    for (const form of items.filter((i) => i.matchRelation === 'inflection')) {
+        if (!lang(form.languageCode) || !bounded(form.headword, 300) || !validUuid(form.entryId))
+            return fail('invalid_lookup_response');
+        const key = form.languageCode + ':' + form.headword;
+        if (!canonical.has(key)) {
+            const answer = await lookupPanelDictionary({
+                ...request,
+                query: form.headword,
+                languageCode: form.languageCode,
+            });
+            if (!answer.success) return answer;
+            canonical.set(key, answer.result.items);
+        }
+        const exact = canonical
+            .get(key)
+            .find((i) => i.entryId === form.entryId && i.languageCode === form.languageCode && i.canCollect);
+        if (exact) items.push({ ...exact, ...(form.suggestedForm && { suggestedForm: true }) });
+    }
+    const candidates = items.filter((i) => i.canCollect);
+    const languages = new Set(candidates.filter((i) => i.collectionIds.length).map((i) => i.languageCode));
+    for (const languageCode of languages) {
+        const catalog = await lists.get('platformCollections')(params, { ownerId: m.ownerId, languageCode });
+        if (!catalog.success) return catalog;
+        const { list, ambiguous } = defaultList(catalog.result.collections, languageCode);
+        if (ambiguous || catalog.result.truncated) return fail('choose_list');
+        if (list) {
+            for (const item of candidates) {
+                if (item.languageCode === languageCode) item.already = item.collectionIds.includes(list.id);
+            }
+        }
+    }
+    return result;
 }
 
 // All windows share this worker. Serialize the read/check/create sequence per account and language.
@@ -351,6 +441,9 @@ export async function runReaderCommand(params, m) {
                         status: 'ready',
                         target: m.targets[0],
                         translatedText: legacy.translatedText,
+                        ...(bounded(legacy.literalTranslatedText, 16000)
+                            ? { literalTranslatedText: legacy.literalTranslatedText }
+                            : {}),
                         ...(bounded(legacy.translatorComment, 4000)
                             ? { translatorComment: legacy.translatorComment }
                             : {}),
@@ -377,64 +470,9 @@ export async function runReaderCommand(params, m) {
             targetLanguageCode: m.target,
             contextText: m.context,
         });
-    if (m.action === 'meaningTranslation') {
-        // Dictionary translation is keyed by existing entry ID and target.
-        // No book excerpt, surrounding text, or generated definition here.
-        const reply = await postPlatformQuery(
-            { ...params, expectedUserId: m.ownerId },
-            '/api/platform/v1/translation',
-            { entryId: m.entryId, targetLang: m.target, observeOnly: m.observeOnly },
-            'meaning_translation_failed',
-        );
-        if (!reply.success) return reply;
-        const { entryId, targetLang, status, overlay } = reply.result;
-        if (entryId !== m.entryId || targetLang !== m.target) return fail('wrong_translation');
-        if (status === 'pending') return { success: true, result: { status } };
-        if (status !== 'ready') return fail('translation_unavailable');
-        const text = (s) => (bounded(s, 2000) ? s.trim() : '');
-        const label = text(overlay?.entryTranslation?.primaryText) || text(overlay?.headword);
-        const description = text(overlay?.meanings?.[0]?.definition);
-        return label || description
-            ? { success: true, result: { status, label, description } }
-            : fail('translation_unavailable');
-    }
-    if (m.action === 'readingLookup') {
-        const request = {
-            ...params,
-            expectedUserId: m.ownerId,
-            query: m.text,
-            readingTarget: m.target,
-            contextText: m.context,
-            languageCode: m.languageCode === 'auto' ? undefined : m.languageCode,
-        };
-        const result = await lookupPanelDictionary(request);
-        if (!result.success) return result;
-        const items = result.result.items;
-        // Look up canonical forms read-only. The add command still requires a fresh exact entry by ID.
-        const forms = new Map(
-            items
-                .filter(
-                    (i) =>
-                        i.matchRelation === 'inflection' &&
-                        validUuid(i.entryId) &&
-                        lang(i.languageCode) &&
-                        bounded(i.headword, 2000),
-                )
-                .map((i) => [i.entryId, i]),
-        );
-        for (const [id, item] of [...forms].slice(0, 3)) {
-            const canonical = await lookupPanelDictionary({
-                ...request,
-                query: item.headword,
-                languageCode: item.languageCode,
-            });
-            const exact = canonical.result?.items.find(
-                (i) => i.entryId === id && i.languageCode === item.languageCode && i.canCollect,
-            );
-            if (exact) items.push(exact);
-        }
-        return result;
-    }
+    if (m.action === 'meaningTranslation') return meaningTranslation(params, m);
+    if (m.action === 'readingLookup') return readingLookup(params, m);
+    if (m.action === 'articleDraft') return apply(params, m);
     if (m.action === 'phrase') return analyzePhrase(params, m);
     if (m.action === 'translate') return translatePersonal(params, m);
     if (m.action === 'recent') return recentEntry(params, m);

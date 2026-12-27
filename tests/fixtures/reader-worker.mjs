@@ -263,6 +263,395 @@ switch (scenario) {
             label: 'дом',
             description: 'жилище',
         });
+
+        // The plain article language and locale-tagged overlay are independent.
+        assert.equal(item.label, 'дом; здание');
+        assert.equal(item.description, '');
+        const meaning = {
+            entry: {
+                id: entryId,
+                languageCode: 'nl',
+                headword: 'koffie',
+                content: {
+                    headwordTranslation: 'кофе',
+                    summary: {
+                        definition: 'Drank',
+                        definitionTranslation: 'Напиток',
+                        example: 'Zwarte koffie.',
+                        exampleTranslation: 'Чёрный кофе.',
+                    },
+                },
+            },
+            translation: { status: 'ready', targetLanguageCode: 'ru' },
+            match: { relation: 'exact' },
+            availableActions: ['add-to-list'],
+            listMemberships: [{ kind: 'user', id: listId }],
+        };
+        let requestCount = 0;
+        const coffeeParams = {
+            ...params,
+            fetchImpl: async (url, init) => {
+                if (url.includes('/collections?')) return params.fetchImpl(url, init);
+                assert.ok(url.endsWith('/lookup'));
+                const { query } = JSON.parse(init.body);
+                requestCount++;
+                return response({ items: query === 'koffie' ? [meaning] : [] });
+            },
+        };
+        const coffee = await runReaderCommand(coffeeParams, { ...lookup, text: 'koffi' });
+        assert.equal(requestCount, 2);
+        const [word] = coffee.result.items;
+        assert.equal(word.headword, 'koffie');
+        assert.ok(word.suggestedForm && word.already);
+        assert.equal(word.label, 'кофе');
+        assert.equal(word.description, 'Напиток');
+        assert.equal(word.exampleTranslation, 'Чёрный кофе.');
+        meaning.listMemberships[0].id = randomUUID();
+        const repeat = await runReaderCommand(coffeeParams, { ...lookup, text: 'koffi' });
+        assert.equal(repeat.result.items[0].already, false);
+        const article = { ...original, action: 'articleDraft', target: 'ru', context: 'Het huis.' };
+        assert.equal(
+            (await runReaderCommand(coffeeParams, { ...article, headword: 'koffi' })).error,
+            'existing_entry',
+        );
+        assert.ok(isValid(article));
+        for (const patch of [
+            { target: 'auto' },
+            { languageCode: 'auto' },
+            { context: '' },
+            { sourceBinding: null },
+            { learn: true },
+        ])
+            assert.equal(isValid({ ...article, ...patch }), false);
+        const overlay = { headword: 'дом', meanings: [{ definition: 'жилище', examples: ['Вот дом.'] }] };
+        let draftCalls = 0,
+            createCalls = 0;
+        const articleParams = {
+            ...params,
+            fetchImpl: async (url, init) => {
+                const body = init.body && JSON.parse(init.body);
+                if (url.endsWith('/generated-entry/draft')) {
+                    assert.deepEqual(body, {
+                        clickedForm: 'huis',
+                        languageCode: 'nl',
+                        contextText: article.context,
+                    });
+                    draftCalls++;
+                    return response({
+                        ok: true,
+                        draft: {
+                            draftSetId: draft.draftSetId,
+                            candidateId: draft.candidateId,
+                            revision: 1,
+                            languageCode: 'nl',
+                            item: {
+                                entry: {
+                                    headword: 'huis',
+                                    content: {
+                                        headword: 'huis',
+                                        summary: { definition: 'woning', example: 'Dit is een huis.' },
+                                    },
+                                },
+                            },
+                        },
+                    });
+                }
+                if (url.endsWith('/translation')) {
+                    assert.equal(body.targetLang, 'ru');
+                    if (body.item) {
+                        assert.deepEqual(body.item.entry.content.sections, [
+                            { kind: 'meaning', text: 'woning' },
+                            { kind: 'example', text: 'Dit is een huis.' },
+                        ]);
+                        assert.ok(!body.contextText);
+                    } else {
+                        assert.deepEqual(body, { entryId, targetLang: 'ru', observeOnly: true });
+                    }
+                    return response({
+                        entryId: body.entryId || null,
+                        targetLang: 'ru',
+                        status: 'ready',
+                        overlay,
+                    });
+                }
+                if (url.endsWith('/generated-entry')) {
+                    createCalls++;
+                    assert.deepEqual(body.draftTranslation, { status: 'ready', targetLang: 'ru', overlay });
+                    assert.equal(body.item.entry.content.summary.definition, 'woning');
+                    assert.ok(!body.contextText && !body.sourceBinding);
+                }
+                if (url.endsWith('/actions') && !mode) return response({}, 503);
+                return params.fetchImpl(url, init);
+            },
+        };
+        const preview = await runReaderCommand(articleParams, article);
+        assert.ok(preview.success);
+        assert.equal(draftCalls, 1);
+        assert.equal(createCalls, 0);
+        assert.equal(writes.length, 0);
+        assert.equal(preview.result.item.exampleTranslation, 'Вот дом.');
+        assert.equal(preview.result.item.description, 'жилище');
+        const verifiedDraft = preview.result.draft;
+        const save = { ...generated, draft: verifiedDraft };
+        assert.ok(isValid(save));
+        for (const bad of [
+            { target: 'nl' },
+            { target: 'auto' },
+            { extra: 'secret' },
+            { description: 'x'.repeat(8001) },
+            { exampleTranslation: null },
+        ])
+            assert.equal(
+                isValid({
+                    ...save,
+                    draft: { ...verifiedDraft, localizedDraft: { ...verifiedDraft.localizedDraft, ...bad } },
+                }),
+                false,
+            );
+        assert.equal(
+            (await runReaderCommand({ ...articleParams, isCurrentBinding: async () => false }, save)).error,
+            'stale_selection',
+        );
+        const partial = await runReaderCommand(articleParams, save);
+        assert.equal(partial.error, 'created_not_collected');
+        assert.equal(partial.entryId, entryId);
+        assert.equal(createCalls, 1);
+        mode = 'complete';
+        assert.equal((await runReaderCommand(articleParams, save)).error, 'existing_entry');
+        assert.ok((await runReaderCommand(articleParams, add)).success);
+        assert.equal(createCalls, 1);
+        const recent = { version: 1, action: 'recent', ownerId, languageCode: 'nl', entryId, target: 'ru' };
+        assert.ok(isValid(recent));
+        assert.equal(isValid({ ...recent, target: 'auto' }), false);
+        const receipt = await runReaderCommand(articleParams, recent);
+        assert.equal(receipt.result.entryId, entryId);
+        assert.equal(receipt.result.label, 'дом');
+        assert.equal(receipt.result.definition, 'woning');
+        assert.equal(receipt.result.description, 'жилище');
+        assert.equal(receipt.result.exampleTranslation, 'Вот дом.');
+        assert.deepEqual(writes, ['generated', 'add-to-list']);
+
+        // A pasted fragment has no document binding. Its dedicated port must
+        // reject all additions that were not issued for this exact input.
+        const { connectManual } = await import(pathToFileURL(path.join(build, 'readerManual.js')));
+        const sender = { ...panel, documentId: randomUUID() };
+        let time = 0;
+        const actualContext = {
+            contextType: 'SIDE_PANEL',
+            documentUrl: sender.url,
+            documentId: sender.documentId,
+        };
+        function openPort(who = sender, context = actualContext) {
+            let onMessage,
+                onChanged,
+                reply,
+                requestId = 0,
+                disconnected = false;
+            const port = {
+                sender: who,
+                disconnect() {
+                    disconnected = true;
+                },
+                onMessage: {
+                    addListener: (fn) => {
+                        onMessage = fn;
+                    },
+                },
+                onDisconnect: {
+                    addListener: (fn) => {
+                        port.close = fn;
+                    },
+                },
+                postMessage(packet) {
+                    reply = structuredClone(packet.reply);
+                },
+            };
+            const browser = {
+                storage: {
+                    local: storage,
+                    onChanged: {
+                        addListener: (fn) => {
+                            onChanged = fn;
+                        },
+                        removeListener: () => {
+                            onChanged = null;
+                        },
+                    },
+                },
+                runtime: { id: panel.id, getContexts: async () => [context] },
+            };
+            connectManual(
+                browser,
+                port,
+                async (url, init) => {
+                    const body = init.body && JSON.parse(init.body);
+                    assert.ok(!body?.sourceBinding && !body?.sourceContext && !body?.source);
+                    if (url.endsWith('/lookup') && body.includeTranslations) {
+                        assert.equal(body.query, 'huis');
+                        assert.equal(body.contextText, 'huis.');
+                        return response({
+                            items: present
+                                ? [
+                                      {
+                                          entry: { id: entryId, languageCode: 'nl', headword: 'huis' },
+                                          match: { relation: 'exact' },
+                                          availableActions: ['add-to-list'],
+                                      },
+                                  ]
+                                : [],
+                        });
+                    }
+                    if (url.endsWith('/draft')) {
+                        assert.equal(body.contextText, 'huis.');
+                        return response({
+                            draft: {
+                                draftSetId: draft.draftSetId,
+                                candidateId: draft.candidateId,
+                                revision: 1,
+                                languageCode: 'nl',
+                                item: {
+                                    entry: {
+                                        headword: 'huis',
+                                        content: {
+                                            headword: 'huis',
+                                            summary: { definition: 'woning', example: 'Dit is een huis.' },
+                                        },
+                                    },
+                                },
+                            },
+                        });
+                    }
+                    return articleParams.fetchImpl(url, init);
+                },
+                () => time,
+            );
+            return {
+                disconnected: () => disconnected,
+                async send(message) {
+                    reply = null;
+                    await onMessage({ ...message, requestId: ++requestId });
+                    return reply;
+                },
+                close: () => port.close(),
+                changeUser: () =>
+                    onChanged(
+                        { pontix2000nlConnectSession: { newValue: { user: { id: randomUUID() } } } },
+                        'local',
+                    ),
+            };
+        }
+        for (const patch of [
+            { id: 'wrong' },
+            { documentId: '' },
+            { url: 'about:blank' },
+            { tab: { id: 1 } },
+            { frameId: 2 },
+        ]) {
+            const bad = openPort({ ...sender, ...patch });
+            assert.equal(bad.disconnected(), true);
+        }
+        const manualLookup = { ...lookup, context: 'huis.' };
+        const manualAdd = {
+            version: 1,
+            action: 'add',
+            ownerId,
+            languageCode: 'nl',
+            headword: 'huis',
+            entryId,
+            learn: false,
+        };
+        const manualDraft = {
+            version: 1,
+            action: 'articleDraft',
+            ownerId,
+            languageCode: 'nl',
+            headword: 'huis',
+            target: 'ru',
+            context: 'huis.',
+        };
+        const tab = openPort(sender, { ...actualContext, contextType: 'TAB' });
+        assert.equal((await tab.send(manualLookup)).error, 'manual_expired');
+        assert.equal(tab.disconnected(), true);
+        const mismatched = openPort(sender, { ...actualContext, documentId: randomUUID() });
+        assert.equal((await mismatched.send(manualLookup)).error, 'manual_expired');
+        // In the native side panel sender.documentId may be absent. Its
+        // original browser context must not be substituted by a later panel.
+        const initial = { ...actualContext };
+        const native = openPort(panel, initial);
+        try {
+            assert.ok((await native.send(manualLookup)).success);
+            initial.documentId = randomUUID();
+            assert.equal((await native.send(manualAdd)).error, 'manual_expired');
+        } finally {
+            native.close();
+        }
+        const manual = openPort();
+        try {
+            assert.equal(isValid({ ...manualAdd, sourceBinding: { manual: true } }), false);
+            assert.equal((await manual.send(manualAdd)).error, 'invalid_command');
+            assert.equal((await manual.send(manualDraft)).error, 'invalid_command');
+            assert.equal((await manual.send({ ...manualLookup, context: 'other' })).error, 'invalid_command');
+            assert.ok((await manual.send(manualLookup)).success);
+            assert.equal((await manual.send(manualDraft)).error, 'invalid_command');
+            for (const patch of [
+                { learn: true },
+                { entryId: randomUUID() },
+                { headword: 'other' },
+                { languageCode: 'en' },
+                { sourceBinding: original.sourceBinding },
+                { action: 'grade' },
+                { ownerId: randomUUID() },
+                { listId },
+            ]) {
+                assert.equal((await manual.send({ ...manualAdd, ...patch })).error, 'invalid_command');
+            }
+            assert.equal(
+                (await manual.send({ ...manualLookup, text: 'bank', context: 'bank' })).error,
+                'invalid_command',
+            );
+            assert.equal((await manual.send({ ...input, entryId: randomUUID() })).error, 'invalid_command');
+            assert.equal((await manual.send({ ...input, target: 'en' })).error, 'invalid_command');
+            assert.ok((await manual.send(input)).success);
+            assert.ok((await manual.send(manualAdd)).result.already);
+            manual.changeUser();
+            assert.ok(manual.disconnected());
+        } finally {
+            manual.close();
+        }
+        const expired = openPort();
+        try {
+            assert.ok((await expired.send(manualLookup)).success);
+            time += 301000;
+            assert.equal((await expired.send(manualAdd)).error, 'manual_expired');
+            assert.equal(expired.disconnected(), true);
+        } finally {
+            expired.close();
+        }
+        member = present = false;
+        const fresh = openPort();
+        try {
+            assert.ok((await fresh.send(manualLookup)).success);
+            const generatedPreview = await fresh.send(manualDraft);
+            assert.ok(generatedPreview.success);
+            const issuedDraft = generatedPreview.result.draft;
+            const confirm = {
+                version: 1,
+                ownerId,
+                languageCode: 'nl',
+                action: 'generated',
+                headword: 'huis',
+                draft: issuedDraft,
+            };
+            assert.equal(
+                (await fresh.send({ ...confirm, draft: { ...issuedDraft, definition: 'unverified' } })).error,
+                'invalid_command',
+            );
+            assert.ok((await fresh.send(confirm)).result.created);
+            assert.equal((await fresh.send(confirm)).error, 'invalid_command');
+            assert.deepEqual(writes, ['generated', 'add-to-list', 'generated', 'add-to-list']);
+        } finally {
+            fresh.close();
+        }
         break;
     }
     case 'access': {
@@ -487,6 +876,10 @@ switch (scenario) {
                 rich,
             );
         assert.equal((await oldReply({})).result.translatedText, 'result');
+        assert.equal(
+            (await oldReply({ literalTranslatedText: 'literal' })).result.literalTranslatedText,
+            'literal',
+        );
         for (const patch of [
             { format: 'reader-v1' },
             { targetLanguageCode: 'en' },

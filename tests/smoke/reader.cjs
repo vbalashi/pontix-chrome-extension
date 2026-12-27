@@ -12,6 +12,7 @@ const {
     article,
     sentence,
     longSentence,
+    passage,
     definition,
     phrase,
     draftDefinition,
@@ -142,7 +143,9 @@ async function run() {
             route.fulfill({
                 contentType: 'text/html',
                 body:
-                    '<html lang="nl"><p>Hij kocht een nieuw boek. ' +
+                    '<html lang="nl"><meta charset="utf-8"><p>' +
+                    (process.env.READER_ACCESS_SMOKE ? passage + ' ' : '') +
+                    'Hij kocht een nieuw boek. ' +
                     sentence +
                     ' ' +
                     longSentence +
@@ -165,6 +168,23 @@ async function run() {
             return target(profile, (url) => url.endsWith('/html/sidebar.html'));
         }
         let panel = await openPanel();
+        // Optional QA artifacts are from the disposable profile and synthetic text only.
+        const shots = process.env.READER_SHOTS;
+        async function shot(name, lower = false) {
+            if (!shots) return;
+            fs.mkdirSync(shots, { recursive: true });
+            const top = await panel.evaluate("document.querySelector('main').scrollTop");
+            if (lower) await panel.evaluate("document.querySelector('main').scrollTop = 100000");
+            try {
+                await new Promise((resolve) => setTimeout(resolve, 180));
+                fs.writeFileSync(path.join(shots, name + '.png'), await panel.screenshot());
+            } finally {
+                if (lower) await panel.evaluate(`document.querySelector('main').scrollTop = ${top}`);
+            }
+        }
+        const visible = (selector) =>
+            panel.evaluate(`!!document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`);
+        const waitFor = (selector) => until('visible ' + selector, () => visible(selector));
         async function clickSelector(selector) {
             const button = `document.querySelector(${JSON.stringify(selector)})`;
             await until(selector + ' enabled', () =>
@@ -246,6 +266,7 @@ async function run() {
                 return results;
             });
             assert.deepEqual(detected, ['nl', 'en', 'de', 'nl']);
+            await waitFor('#empty-paste');
             await click('settings');
             assert.ok(
                 await panel.evaluate(
@@ -316,19 +337,61 @@ async function run() {
             );
 
             await click('empty-paste');
-            assert.ok(await panel.evaluate("document.body.innerText.includes('вручную')"));
-            await panel.evaluate("navigator.clipboard.readText=async()=>'second copy'");
-            await click('paste-text');
-            assert.ok(await panel.evaluate("document.querySelector('textarea').value==='second copy'"));
-            await click('home');
-            await panel.evaluate("navigator.clipboard.readText=async()=>{throw Error('denied')}");
-            await click('empty-paste');
-            assert.ok(
-                await panel.evaluate(
-                    "document.activeElement.matches('textarea') && document.querySelector('#translate-paste').disabled",
+            await until('denied paste', () =>
+                panel.evaluate(
+                    "document.body.innerText.includes('вручную') && document.activeElement.id === 'paste-input'",
                 ),
             );
-            await click('home');
+            await shot('paste-denied');
+            assert.ok(!(await visible('#paste-allow')));
+            await panel.evaluate(`(()=>{
+                window.permissionPrompts=0;
+                chrome.permissions.request=async({permissions})=>{
+                    if (permissions.join(',')==='clipboardRead') window.permissionPrompts++;
+                    return false;
+                };
+                navigator.clipboard.readText=async()=>{throw new DOMException('denied','NotAllowedError')};
+            })()`);
+            await click('paste-text');
+            await waitFor('#paste-allow');
+            assert.ok(!(await visible('#paste-source')));
+            assert.equal(await panel.evaluate('window.permissionPrompts'), 0);
+            await shot('paste-optional-permission');
+            await click('paste-allow');
+            await until('manual field focused on denied permission', () =>
+                panel.evaluate("window.permissionPrompts===1 && document.activeElement.id==='paste-input'"),
+            );
+            await panel.evaluate("navigator.clipboard.readText=async()=>'';true");
+            await click('paste-text');
+            await until('empty clipboard differs from a denial', () =>
+                panel.evaluate(
+                    "!document.body.innerText.includes('вручную') && !document.querySelector('#paste-input').value && document.querySelector('#translate-paste').disabled",
+                ),
+            );
+            await shot('paste-empty');
+            await panel.evaluate("navigator.clipboard.readText=async()=>'second copy';true");
+            await click('paste-text');
+            await until('new clipboard input', () =>
+                panel.evaluate("document.querySelector('#paste-input').value==='second copy'"),
+            );
+            await click('cancel-paste');
+            await panel.evaluate(
+                'navigator.clipboard.readText=async()=>new Promise(resolve=>window.finishRead=resolve);true',
+            );
+            await click('empty-paste');
+            await panel.evaluate(`(()=>{
+                const field=document.querySelector('#paste-input');
+                field.value='bank';
+                field.dispatchEvent(new Event('input'));
+                window.finishRead('late answer');
+            })()`);
+            await until('ambiguous manual input', () =>
+                panel.evaluate(
+                    "document.querySelector('#paste-input').value==='bank' && document.querySelector('#translate-paste').disabled && document.querySelector('#paste-source').checkVisibility()",
+                ),
+            );
+            assert.equal(fixture.calls.personal, 0);
+            await click('cancel-paste');
             await select(phrase);
             assert.equal(fixture.calls.personal, 0);
             assert.ok(
@@ -410,6 +473,15 @@ async function run() {
         console.log('Connected');
         if (process.env.READER_ACCESS_SMOKE) {
             await select(word);
+            await waitFor('#run');
+            await waitFor('.reading-consent');
+            assert.ok(
+                await panel.evaluate(
+                    "document.querySelector('.reading-consent').textContent.includes('2000nl')",
+                ),
+            );
+            await shot('account-first-selection');
+            assert.equal(fixture.calls.lookup, 0);
             assert.equal(fixture.calls.translate, 0);
             await select('bibliotheek');
             await click('sentence-toggle');
@@ -439,7 +511,14 @@ async function run() {
                             JSON.stringify(expected),
                     ),
                 );
-            await rows('phrase en,phrase ru');
+            await rows('a new book,новая книга');
+            await waitFor('.sense-retry');
+            assert.ok(!(await visible('.sense-prepare')));
+            assert.equal(fixture.calls.draft, 0);
+            await shot('lookup-error');
+            await clickSelector('.sense-retry');
+            await waitFor('.sense-prepare');
+            await shot('new-phrase');
             assert.equal(fixture.calls.translate, 4);
             for (const lang of ['en', 'ru']) {
                 assert.ok(
@@ -452,16 +531,22 @@ async function run() {
                 await click('profiles');
             }
             assert.equal(fixture.calls.translate, 4);
-            await click('save-meaning');
-            await until('exact translation preview', () =>
-                panel.evaluate("document.querySelector('#dictionary textarea')?.value==='phrase en'"),
+            await waitFor('.sense-prepare');
+            assert.equal(
+                await panel.evaluate(`!!document.querySelector('#dictionary textarea, #save-meaning')`),
+                false,
             );
-            assert.equal(fixture.calls.translate, 4);
+            assert.equal(fixture.calls.draft, 0);
+            assert.equal(fixture.collections.created, 0);
             assert.equal(fixture.collections.added, 0);
             await clickSelector('#selection .word:last-of-type');
-            await rows('word en,word ru');
+            await rows('book,книга');
+            await waitFor('.sense-list .sense-option');
+            assert.ok(!(await visible('.sense-add')));
+            await shot('word-from-phrase');
             await click('back-phrase');
-            await rows('phrase en,phrase ru');
+            await rows('a new book,новая книга');
+            await waitFor('.sense-prepare');
             assert.equal(fixture.calls.translate, 6);
             await select(word);
             await click('run');
@@ -491,7 +576,6 @@ async function run() {
             await click('follow-site');
             await click('follow-site');
             assert.equal(fixture.calls.translate, 8);
-            assert.equal(fixture.calls.lookup, 1);
             assert.equal(fixture.collections.added, 0);
             const switchFirst = async () => {
                 await click('profiles');
@@ -499,93 +583,350 @@ async function run() {
                 await click('profiles');
             };
             await switchFirst();
-            await click('save-meaning');
             await until('explicit request for missing Russian senses', () =>
-                panel.evaluate("document.querySelector('#translate-meanings')?.textContent.includes('RU')"),
+                panel.evaluate("document.querySelector('.sense-translate')?.textContent.includes('RU')"),
             );
             assert.ok(
                 await panel.evaluate(
                     `!document.querySelector('#dictionary').textContent.includes('Other account language')`,
                 ),
             );
+            await shot('missing-russian');
             assert.equal(fixture.calls.senseRequests, undefined);
-            await click('translate-meanings');
+            await clickSelector('.sense-translate');
             await until('translated Russian definition', () =>
                 panel.evaluate(
-                    "document.querySelector('.reading-choice .sense-name')?.textContent==='книга'",
+                    "Array.from(document.querySelectorAll('.sense-option .sense-name')).some(el=>el.textContent==='Книга')",
                 ),
             );
             assert.equal(fixture.calls.senseRequests, 2);
             assert.equal(fixture.collections.added, 0);
+            await shot('senses-ru');
             await switchFirst();
-            await click('save-meaning');
-            await until('contextual collection choice', () =>
-                panel.evaluate("document.querySelector('.reading-choice .sense-name')?.textContent==='book'"),
+            await until('matching text is insufficient to confirm a dictionary meaning', () =>
+                panel.evaluate(
+                    `Array.from(document.querySelectorAll('.sense-option .sense-name')).some(el=>el.textContent==='Book') && !document.querySelector('.sense-add, .sense-context')`,
+                ),
             );
             assert.ok(
-                await panel.evaluate(`document.querySelector('.source-language').textContent==='Нидерландский' &&
-                document.querySelector('.collect-title').textContent.includes('Из Pontix · NL') &&
-                document.querySelector('.sense-source').textContent==='Example NL' &&
-                !!document.querySelector('.other-meanings:not([open]) .reading-choice') &&
-                !document.body.innerText.includes('Other account language')`),
+                await panel.evaluate(`document.querySelector('.source-language').textContent.includes('Нидерландский') &&
+                !/Из Pontix|Откуда эти значения|Other account language/.test(document.body.innerText)`),
             );
-            await clickSelector('.reading-choice');
-            await until('one explicit save', () => fixture.collections.added === 1);
+            await shot('senses-en');
+            await panel.evaluate(
+                "Array.from(document.querySelectorAll('.sense-option')).find(el=>el.querySelector('.sense-name').textContent==='Book').click()",
+            );
+            await waitFor('.sense-article .sense-add');
+            assert.ok(
+                await panel.evaluate(`document.querySelector('.sense-definition').textContent===${JSON.stringify(definition)} &&
+                document.querySelector('.sense-description').textContent==='A collection of pages.' &&
+                document.querySelector('.sense-example-translation').textContent==='I buy a new book.'`),
+            );
+            assert.equal(fixture.collections.created, 0);
+            assert.equal(fixture.collections.added, 0);
+            await shot('article-open');
+            await shot('article-details', true);
+            await panel.evaluate(`(()=>{
+                const control = document.querySelector('.sense-add');
+                window.articleY = control.getBoundingClientRect().top + document.querySelector('main').scrollTop;
+                control.click(); control.click();
+            })()`);
+            await waitFor('.sense-saved');
+            assert.ok(
+                await panel.evaluate(`Math.abs(window.articleY-document.querySelector('.sense-saved').getBoundingClientRect().top-document.querySelector('main').scrollTop)<1 &&
+                document.querySelector('.sense-definition')?.textContent===${JSON.stringify(definition)}`),
+            );
+            assert.equal(fixture.collections.added, 1);
+            await shot('article-saved', true);
+            await clickSelector('.sense-saved');
+            await waitFor('.history-record .sense-article');
+            await until('saved date and exact meaning', () =>
+                panel.evaluate(
+                    `document.querySelector('.history-record').innerText.includes('Добавлено') && document.querySelector('.history-record .sense-definition').textContent===${JSON.stringify(definition)}`,
+                ),
+            );
+            await shot('record-direct');
+            await click('history-back');
+            await waitFor('.sense-saved');
             await click('sentence-toggle');
-            const selectNote = async () => {
-                await panel.evaluate(`(()=>{
-                    const node=document.querySelector('.reading-note').firstChild;
-                    const start=node.data.indexOf('een boek');
-                    document.getSelection().setBaseAndExtent(node,start,node,start+8);
-                })()`);
-                await until('fragment button', () =>
-                    panel.evaluate("!!document.getElementById('save-fragment')"),
+            await waitFor('.reading-note');
+            await shot('whole-sentence');
+            assert.ok(!(await visible('#dictionary button')));
+            // Native scrolling from the previous view can dispatch one final
+            // scroll event. Settle it before starting a new text selection.
+            const settlePanel = async () => {
+                await panel.evaluate(
+                    'window.laidOut=false;requestAnimationFrame(()=>requestAnimationFrame(()=>window.laidOut=true))',
                 );
+                await until('panel laid out', () => panel.evaluate('window.laidOut'));
+            };
+            const selectNote = async () => {
+                await settlePanel();
+                await panel.evaluate(`(()=>{
+                    const walker=document.createTreeWalker(document.querySelector('.reading-note'), NodeFilter.SHOW_TEXT);
+                    while (walker.nextNode()) {
+                        const node=walker.currentNode;
+                        const start=node.data.indexOf('een boek');
+                        if(start>=0){ document.getSelection().setBaseAndExtent(node,start,node,start+8); break; }
+                    }
+                })()`);
+                await waitFor('#save-fragment');
             };
             const before = fixture.calls.lookup;
             await selectNote();
             assert.equal(fixture.calls.lookup, before);
             await click('save-fragment');
-            await until('fragment preview', () =>
-                panel.evaluate(
-                    "document.querySelector('.fragment-pop textarea')?.value===" + JSON.stringify(sentence),
-                ),
-            );
+            await waitFor('.fragment-pop .sense-prepare');
+            assert.equal(fixture.calls.draft, 0);
             assert.equal(fixture.collections.added, 1);
-            await click('confirm-meaning');
-            await until('new personal meaning', () =>
-                panel.evaluate(
-                    "document.querySelector('.fragment-pop').innerText.includes('Сохранено в 2000nl')",
+            await shot('fragment-new');
+            await clickSelector('.fragment-pop .sense-prepare');
+            await waitFor('.fragment-pop .sense-article .sense-add');
+            assert.equal(fixture.calls.draft, 1);
+            assert.equal(fixture.calls.draftTranslation, 1);
+            assert.equal(fixture.calls.saveDraft, 0);
+            assert.equal(fixture.collections.added, 1);
+            assert.ok(
+                await panel.evaluate(
+                    `document.querySelector('.fragment-pop .sense-description')?.textContent==='A collection of printed or digital pages.' && document.querySelector('.fragment-pop .sense-example-translation')?.textContent==='I read a book.' && !document.querySelector('.fragment-pop textarea')`,
                 ),
             );
+            await shot('fragment-draft');
+            await clickSelector('.fragment-pop .sense-add');
+            await until('retry membership without recreating the article', () =>
+                panel.evaluate(
+                    "document.querySelector('.fragment-pop .sense-add')?.textContent==='Завершить добавление'",
+                ),
+            );
+            assert.equal(fixture.calls.saveDraft, 1);
+            assert.equal(fixture.collections.added, 1);
+            await shot('fragment-retry');
+            await clickSelector('.fragment-pop .sense-add');
+            await waitFor('.fragment-pop .sense-saved');
+            assert.equal(fixture.calls.saveDraft, 1);
             assert.equal(fixture.collections.added, 2);
+            await shot('fragment-saved');
+            const receiptDates = () =>
+                worker.evaluate(async () => {
+                    const local = await chrome.storage.local.get(null);
+                    const receipts = Object.entries(local).find(([key]) =>
+                        key.startsWith('readerRecent:'),
+                    )?.[1];
+                    return receipts?.map((row) =>
+                        Object.keys(row).sort().join(',') === 'addedAt,entryId,listId' ? row.addedAt : null,
+                    );
+                });
+            const dates = await receiptDates();
+            assert.equal(dates.length, 2);
+            assert.ok(dates.every(Number.isFinite));
             await clickSelector('.fragment-title button');
             await selectNote();
             await click('save-fragment');
-            await clickSelector('.fragment-pop .reading-choice');
-            await until('same saved meaning', () =>
-                panel.evaluate("document.querySelector('.fragment-pop').innerText.includes('уже в 2000nl')"),
-            );
+            await waitFor('.fragment-pop .sense-saved');
+            assert.ok(!(await visible('.fragment-pop .sense-add')));
             assert.equal(fixture.collections.added, 2);
+            assert.deepEqual(await receiptDates(), dates);
             await clickSelector('.fragment-title button');
             await click('sentence-toggle');
+            await waitFor('#dictionary .sense-saved');
             assert.equal(fixture.calls.translate, 8);
             console.log(
-                'PASS first-language notes, quote from comment, personal entry, duplicate prevention',
+                'PASS explicit sense selection, persistent article, generated definition and translated example, duplicate prevention',
             );
             await click('settings');
             assert.ok(
                 await panel.evaluate("!document.body.innerText.includes('Вернуть личные переводчики')"),
             );
             await click('recent');
-            await until('local list', () =>
-                panel.evaluate("!!document.querySelector('.reading-entry strong')"),
+            const waitForHistory = (count = 2) =>
+                until('two recent entries with meanings', () =>
+                    panel.evaluate(
+                        `document.querySelectorAll('.history-entry .history-sense').length===${count}`,
+                    ),
+                );
+            await waitForHistory();
+            await shot('history');
+            await click('history-today');
+            await waitForHistory();
+            await clickSelector('.history-entry');
+            await waitFor('.history-record .sense-article');
+            assert.ok(
+                await panel.evaluate(
+                    `document.querySelector('.history-record .sense-description')?.textContent==='A collection of printed or digital pages.'`,
+                ),
             );
+            await shot('history-record');
+            await click('history-back');
+            await waitForHistory();
+            await clickSelector('.history-filters button[aria-expanded]');
+            await panel.evaluate(`(()=>{
+                const day=document.querySelector('.history-range input[type=date]');
+                day.value='2000-01-01';day.dispatchEvent(new Event('change'));
+            })()`);
+            assert.equal(await visible('.history-entry'), false);
+            await click('history-all');
+            await waitForHistory();
+            await click('history-back');
+            await waitFor('#dictionary .sense-saved');
+            await panel.evaluate("navigator.clipboard.readText=async()=>'bank';true");
+            await click('paste-text');
+            await until('ambiguous clipboard source', () =>
+                panel.evaluate(
+                    "document.querySelector('#paste-input')?.value==='bank' && document.querySelector('#translate-paste').disabled",
+                ),
+            );
+            await shot('paste-ambiguous');
+            assert.equal(fixture.calls.translate, 8);
+            const chooseSource = () =>
+                panel.evaluate(`(()=>{
+                const source=document.querySelector('#paste-source');
+                source.value='nl';source.dispatchEvent(new Event('change'));
+            })()`);
+            await chooseSource();
+            await shot('paste-confirm');
+            const beforePaste = fixture.calls.lookup;
+            await click('translate-paste');
+            await waitFor('#manual-lookup');
+            await until('translated manual selection', () =>
+                panel.evaluate(
+                    "document.querySelectorAll('.translated').length===2 && document.querySelector('#selection').textContent==='bank'",
+                ),
+            );
+            await shot('paste-result');
+            assert.equal(fixture.calls.translate, 10);
+            assert.equal(fixture.calls.lookup, beforePaste);
             assert.equal(fixture.actions.length, 0);
+            assert.equal(fixture.collections.added, 2);
+            assert.equal(await visible('.sense-add'), false);
+
+            await click('manual-lookup');
+            await waitFor('.sense-single .sense-add');
+            await shot('paste-article', true);
+            assert.equal(fixture.collections.added, 2);
+            assert.ok(await panel.evaluate(`document.querySelector('.sense-name').textContent==='Bench'`));
+            await clickSelector('.sense-single .sense-add');
+            await waitFor('.sense-saved');
+            await shot('paste-saved', true);
+            assert.equal(fixture.collections.added, 3);
+            assert.equal(fixture.actions.length, 0);
+            const totalSaved = 3;
+            const withPaste = await receiptDates();
+            assert.equal(withPaste.length, totalSaved);
+            assert.deepEqual(withPaste.slice(-2), dates);
+            await click('edit-paste');
+            await until('manual text preserved', () =>
+                panel.evaluate(
+                    "document.querySelector('#paste-input')?.value==='bank' && document.querySelector('#paste-source').value==='nl'",
+                ),
+            );
+            assert.equal(await visible('.sense-saved, .sense-add'), false);
+            await click('cancel-paste');
+            await click('back-reading');
+            await waitFor('#dictionary .sense-saved');
+            await select('behoeft');
+            await click('settings');
+            await clickSelector('.theme-picker button[value=light]');
+            await click('settings');
+            await click('profiles');
+            await clickSelector('.reading-language input[value=en]');
+            await click('profiles');
+            await click('run');
+            await waitFor('.sense-single .sense-add');
+            assert.ok(
+                await panel.evaluate(`document.querySelector('#selection').textContent==='behoeft' &&
+                document.querySelector('.source-language').textContent.includes('Инфинитив') &&
+                document.querySelector('.source-language strong').textContent==='behoeven' &&
+                document.querySelector('.sense-caption').textContent==='В этом тексте' &&
+                document.querySelector('.usual').textContent.includes('нуждаться') &&
+                document.querySelector('.reading-note').textContent.includes('niet') &&
+                !document.querySelector('.reading-note').textContent.includes('**')`),
+            );
+            await shot('contextual-verb');
+            await shot('contextual-verb-action', true);
+            await click('settings');
+            await clickSelector('.theme-picker button[value=dark]');
+            await click('settings');
+            await shot('contextual-verb-dark');
+            await shot('contextual-verb-dark-action', true);
+            await clickSelector('.sense-more');
+            await waitFor('.sense-option .sense-context');
+            assert.ok(
+                await panel.evaluate("document.querySelector('.sense-option .sense-name').textContent.includes('обязанным')"),
+            );
+            await shot('contextual-verb-all');
+            await select('koffi');
+            await click('run');
+            await waitFor('.sense-single .sense-saved');
+            assert.ok(
+                await panel.evaluate(`document.querySelector('#selection').textContent==='koffi' &&
+                document.querySelector('.source-language strong').textContent==='koffie' &&
+                !document.querySelector('.sense-prepare') && document.querySelector('.sense-caption').textContent!=='В этом тексте'`),
+            );
+            await shot('historical-spelling');
+            assert.deepEqual(await receiptDates(), withPaste);
+            assert.equal(fixture.collections.added, totalSaved);
+            assert.equal(fixture.calls.translate, 12);
+            await select('Batavus—dan houd');
+            await click('run');
+            await waitFor('#expand-clause');
+            await waitFor('.translated');
+            assert.ok(
+                await panel.evaluate("document.querySelector('.translated').textContent.endsWith('…')"),
+            );
+            await shot('scope-exact');
+            await click('expand-clause');
+            await waitFor('#original-only');
+            await waitFor('.literal');
+            assert.ok(
+                await panel.evaluate(`document.querySelector('.clause-original').textContent==='Batavus—dan houd' &&
+                document.querySelector('#selection').textContent==='dan houd ik u voor een leugenaar'`),
+            );
+            await shot('scope-clause');
+            await settlePanel();
+            assert.equal(fixture.calls.expression, undefined);
+            await clickSelector('.reading-note .expression-link');
+            await waitFor('.fragment-pop .sense-article .sense-add');
+            assert.equal(fixture.calls.expression, 1);
+            assert.ok(
+                await panel.evaluate(`document.querySelector('.fragment-title strong').textContent==='Iemand voor … houden' &&
+                !document.querySelector('.fragment-pop .sense-lemma') &&
+                document.querySelector('.fragment-pop .sense-example-translation').textContent==='Я принял его за врача.'`),
+            );
+            await shot('scope-expression');
+            assert.equal(fixture.collections.added, totalSaved);
+            await clickSelector('.fragment-title button');
+            await click('original-only');
+            await waitFor('#expand-clause');
+            assert.equal(fixture.calls.translate, 14);
+            await click('sentence-toggle');
+            await waitFor('#selection mark');
+            await waitFor('.translated');
+            assert.equal(
+                await panel.evaluate(
+                    "Array.from(document.querySelectorAll('#selection mark'),el=>el.textContent).join('')==='Batavus—dan houd'",
+                ),
+                true,
+            );
+            await shot('scope-whole');
+            await click('sentence-toggle');
+            await waitFor('#expand-clause');
+            assert.equal(fixture.calls.translate, 15);
+            assert.equal(fixture.collections.added, totalSaved);
+            console.log(
+                'PASS contextual verb, spelling, explicit scope changes, exact highlight, cached return',
+            );
+            await select(word);
+            await click('profiles');
+            await clickSelector('.reading-language input[value=en]');
+            await click('profiles');
+            await switchFirst();
+            await click('settings');
+            await click('recent');
+            await waitForHistory(totalSaved);
             await worker.evaluate(() => chrome.storage.local.remove('pontix2000nlConnectSession'));
             await until('external sign-out clears the account list and restores consent', () =>
                 panel.evaluate(
-                    "document.body.dataset.connected==='false' && !document.querySelector('.reading-entry') && !!document.querySelector('#run')",
+                    "document.body.dataset.connected==='false' && !document.querySelector('.history-entry') && !!document.querySelector('#run')",
                 ),
             );
             assert.equal(fixture.calls.personal, 6);
@@ -634,11 +975,10 @@ async function run() {
             );
             await click('paste-text');
             await until('preview pasted text', () =>
-                panel.evaluate(
-                    "document.querySelector('textarea').value==='een nieuw boek' && !document.querySelector('#translate-paste').disabled",
-                ),
+                panel.evaluate("document.querySelector('#paste-input')?.value==='een nieuw boek'"),
             );
             assert.equal(fixture.calls.personal, 6);
+            if (await visible('#paste-source')) await chooseSource();
             await click('translate-paste');
             await until('explicit clipboard translation', () => fixture.calls.personal === 8);
             assert.ok(
@@ -721,7 +1061,8 @@ async function run() {
         await click('auto-site');
         await web.evaluate(() => {
             const frame = document.createElement('iframe');
-            frame.srcdoc = '<html lang="nl"><p>In de tuin staat een <em>boom</em>.</p></html>';
+            frame.srcdoc =
+                '<html lang="nl"><meta charset="utf-8"><p>In de tuin staat een <em>boom</em>.</p></html>';
             frame.id = 'reader';
             document.body.append(frame);
         });

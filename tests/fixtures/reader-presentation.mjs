@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { JSDOM } from 'jsdom';
+const { window } = new JSDOM('<main></main>');
+globalThis.document = window.document;
+globalThis.NodeFilter = window.NodeFilter;
+const host = document.querySelector('main');
+const { paintSource, putEmphasis, markSelection, offerExpression, clauseSelection, decorateResults } =
+    await import(pathToFileURL(path.resolve(process.argv[2], 'html/readingPresentation.js')));
+
+const part = 'Max—dan houd';
+const sentence = '☕️ 📖 ' + part + ' ik je voor de gek. ' + part + ' ik op.';
+const start = sentence.lastIndexOf(part);
+const input = { selectedText: part, sentence, sourceBinding: { charStart: start } };
+assert.equal(clauseSelection(input).selectedText, 'dan houd ik op');
+assert.equal(clauseSelection({ ...input, manual: true }), null);
+assert.equal(clauseSelection({ ...input, sourceBinding: null }), null);
+assert.equal(clauseSelection({ selectedText: 'het-boek', sentence: 'het-boek is hier.' }), null);
+host.append(sentence.slice(0, start + 3), document.createTextNode(sentence.slice(start + 3)));
+markSelection(host, input);
+assert.equal(host.textContent, sentence);
+assert.equal([...host.querySelectorAll('mark')].map((n) => n.textContent).join(''), part);
+assert.equal(host.firstChild.data.length, start);
+host.textContent = sentence;
+markSelection(host, { ...input, sourceBinding: null });
+assert.equal(host.querySelector('mark'), null);
+const note = document.createElement('p');
+note.className = 'reading-note';
+host.replaceChildren(note);
+putEmphasis(note, '**geen** <img src=x> «iemand voor … houden» «arbitrary … words» **broken');
+assert.ok(!note.querySelector('img'));
+assert.ok(note.textContent.endsWith('**broken'));
+let requested;
+offerExpression(host, 'dan houd ik u voor een leugenaar', (_, term) => {
+    requested = term;
+});
+assert.equal(requested, undefined);
+assert.equal(host.querySelectorAll('button').length, 1);
+host.querySelector('button').click();
+assert.equal(requested, 'iemand voor … houden');
+paintSource(host, 'nl', { lemma: 'koffie', suggestedForm: true }, 'koffi');
+assert.ok(host.textContent.startsWith('Возможная форма'));
+paintSource(host, 'nl', { lemma: 'behoeven', partOfSpeech: 'verb' }, 'behoeft');
+assert.ok(host.textContent.startsWith('Инфинитив'));
+host.innerHTML =
+    '<section class="translation" data-target="ru"><span class="tag"></span><div><div class="translated">нужно</div></div></section>';
+const literal = new Map([['ru', { result: { literalTranslatedText: 'требуется' } }]]);
+decorateResults(host, ['ru'], { usual: 'нуждаться' }, literal);
+assert.equal(host.querySelector('.tag').textContent, 'Здесь');
+assert.equal(host.querySelector('.usual bdi').textContent, 'нуждаться');
+assert.equal(host.querySelector('.literal bdi').textContent, 'требуется');
+decorateResults(host, ['ru', 'en'], { usual: 'нужно' }, new Map());
+assert.equal(host.querySelector('.tag').textContent, 'RU');
+assert.ok(!host.querySelector('.usual,.literal'));

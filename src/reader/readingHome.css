@@ -1,6 +1,7 @@
 .reading-home header {
     border-bottom: 1px solid var(--rule);
-    padding: 10px 17px;
+    padding: 7px 12px;
+    min-height: 56px;
     gap: 4px;
 }
 .reading-home #home {
@@ -71,7 +72,7 @@
     margin-top: 12px;
 }
 .reading-home main {
-    padding: 10px 22px 25px;
+    padding: 10px 18px 24px;
 }
 .reading-home h1 {
     font-size: 30px;
@@ -85,11 +86,14 @@
     width: 100%;
 }
 .reading-home .translation {
-    border-bottom: 1px solid var(--rule);
-    padding-bottom: 20px;
+    display: block;
+    margin: 20px 0 0;
+    overflow-wrap: anywhere;
 }
 .reading-home .translated {
-    font: 400 22px/1.35 var(--serif);
+    font: 400 23px/1.25 var(--serif);
+    display: inline;
+    letter-spacing: -0.3px;
     font-synthesis: none;
 }
 .reading-home .translated:is(:lang(ru), :lang(uk)) {
@@ -300,11 +304,6 @@
         padding-inline: 15px;
     }
 }
-@media (max-width: 350px) {
-    .reading-home .translated {
-        font-size: 20px;
-    }
-}
 
 @media (max-width: 310px) {
     .reading-controls,
@@ -370,83 +369,200 @@
 .fragment-pop p {
     margin: 5px 0;
 }
-.fragment-pop textarea,
-.reading-home #dictionary textarea {
-    resize: vertical;
-    display: block;
-    margin: 6px 0;
-}
-.fragment-pop small,
-.reading-home #dictionary small {
-    display: block;
-}
-.reading-home #confirm-meaning {
-    margin-top: 10px;
-}
-.source-language {
-    display: block;
-    min-height: 18px;
-    margin-top: 4px;
-    font:
-        400 12px/1.5 Inter,
-        system-ui,
-        sans-serif;
-    color: var(--muted);
-}
-.collect-title {
-    display: block;
-    font-size: 14px;
-    font-weight: 550;
-    margin: 0 0 8px;
-}
-.reading-choice {
-    width: 100%;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 24px;
-    padding: 11px 3px;
-    border-radius: 7px;
-    gap: 4px 10px;
-}
-.reading-choice span {
-    display: block;
-    grid-column: 1;
-    font:
-        400 13px/1.4 Inter,
-        system-ui,
-        sans-serif;
-}
-.reading-choice .sense-name {
-    font-size: 15px;
-    font-weight: 500;
-}
-.reading-choice .sense-source {
-    color: var(--muted);
-    font-size: 12px;
-}
-.reading-choice::after {
-    content: '+';
-    grid-column: 2;
-    grid-row: 1;
-    text-align: center;
-    color: var(--muted);
-    font:
-        400 19px/1.1 Inter,
-        system-ui,
-        sans-serif;
-}
-.other-meanings summary {
-    cursor: pointer;
-    font-size: 13px;
-    padding: 9px 3px;
-}
 #empty #refresh-page {
     margin: 10px 12px 0 0;
 }
 
-.meaning-origin {
-    font-size: 13px;
+.reading-home {
+    --accent: #116b55;
+    --muted: #5b5e66;
+}
+:root[data-theme='dark'] .reading-home {
+    --accent: #80dbbc;
+    --muted: #bcbcc3;
+}
+.reading-home :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+.reading-home #selection,
+.reading-home #selection button.word {
+    font: 600 32px/1.1 var(--serif);
+    letter-spacing: -0.6px;
+    min-height: 0;
+}
+.reading-home #selection button.word {
+    font: inherit;
+    letter-spacing: inherit;
+}
+.reading-home #selection.long {
+    font-size: 25px;
+    line-height: 1.28;
+}
+.reading-home .reading-controls {
+    margin-bottom: 11px;
+}
+.reading-home #tools:empty,
+.reading-home #sentence:empty {
+    display: none;
+}
+.reading-home #tools {
+    margin-top: 16px;
+    gap: 8px;
+}
+.reading-home #tools .primary {
+    background: var(--sense-bg);
+    color: var(--sense-fg);
+    font:
+        550 14px/1.4 Inter,
+        system-ui,
+        sans-serif;
+    padding: 9px 16px;
+}
+.reading-home #tools .primary:hover {
+    background: var(--sense-hover);
+}
+.reading-home .reading-consent {
+    width: 100%;
+    font-size: 12px;
+    line-height: 1.45;
+}
+.reading-home .translation > div {
+    display: inline;
+}
+.reading-home .translation .tag {
+    font:
+        600 11px/1.2 Inter,
+        system-ui,
+        sans-serif;
+    letter-spacing: 1px;
+    display: inline-block;
+    vertical-align: 3px;
+    margin-right: 10px;
+    padding: 0;
+}
+.source-language {
+    display: block;
+    min-height: 19px;
+    margin-top: 6px;
+    font:
+        400 13px/1.46 Inter,
+        system-ui,
+        sans-serif;
     color: var(--muted);
 }
-.meaning-origin p {
-    margin: 3px 3px 9px;
+.source-language strong,
+.reading-home .reading-note strong {
+    color: var(--fg);
+    font-weight: 550;
+}
+.source-code {
+    font-size: 11px;
+    letter-spacing: 0.04em;
+}
+.reading-home .translation .reading-note {
+    font:
+        400 14px/1.52 Inter,
+        system-ui,
+        sans-serif;
+    margin: 11px 0 0;
+}
+.reading-home .usual,
+.reading-home .literal {
+    display: block;
+    font:
+        500 14px/1.45 Inter,
+        system-ui,
+        sans-serif;
+    margin-top: 7px;
+    color: var(--fg);
+}
+.reading-home .literal {
+    margin-top: 10px;
+    font-weight: 400;
+}
+.reading-home .usual span,
+.reading-home .literal span {
+    margin-right: 7px;
+    color: var(--muted);
+    font-weight: 400;
+}
+.reading-home #questions:not(:empty) {
+    border: 0;
+    padding: 0;
+    margin: 13px 0 0;
+}
+.reading-home #manual-limit {
+    font-size: 13px;
+}
+#back-reading {
+    margin-right: auto;
+}
+.reading-home .clause-caption,
+.clause-original {
+    flex: 1 0 100%;
+    order: 2;
+}
+.clause-original {
+    font: 500 21px/1.28 var(--serif);
+    margin-top: 8px;
+}
+.clause-caption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--muted);
+}
+.reading-home .clause-link,
+.reading-home #original-only {
+    padding: 4px 0;
+    color: var(--accent);
+    font-size: 13px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.reading-home .clause-link {
+    text-align: left;
+}
+.reading-home button.word mark {
+    color: inherit;
+    background: var(--mark);
+}
+@media (max-width: 310px) {
+    .reading-home #selection:not(.long) {
+        font-size: 29px;
+    }
+    .reading-home .translation .translated {
+        font-size: 21px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .reading-home * {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+    }
+}
+.reading-home .sense-list:has(.sense-action[aria-busy]) :is(.sense-option, .sense-more):disabled {
+    opacity: 1;
+}
+.reading-home #questions:not(:empty):has([hidden]:only-child) {
+    display: none;
+}
+.reading-home #home img {
+    position: relative;
+    top: -3px;
+}
+.reading-home .expression-link {
+    display: inline;
+    padding: 0;
+    font: inherit;
+    font-weight: 550;
+    color: var(--fg);
+    text-decoration: underline dotted var(--muted);
+    text-underline-offset: 3px;
+}
+.reading-home .expression-link:hover:not(:disabled) {
+    color: var(--accent);
 }

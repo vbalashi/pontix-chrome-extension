@@ -55,7 +55,7 @@ export async function translateForReader({ reader, selection, languageCode, owne
 export function phraseInput(selection) {
     const text = selection.selectedText;
     let context = selection.sentence || text;
-    let start = selection.sourceBinding?.charStart;
+    let start = selection.readingOffset ?? selection.sourceBinding?.charStart;
     if (!Number.isInteger(start) || start < 0 || context.slice(start, start + text.length) !== text) {
         start = context.indexOf(text);
         if (start < 0 || context.lastIndexOf(text) !== start) {

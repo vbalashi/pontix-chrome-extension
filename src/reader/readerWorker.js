@@ -1,11 +1,13 @@
+import { connectManual } from './readerManual.js';
 import { receiveCalibreSelection } from './calibreSelection.js';
 import { boundedSelectionSnapshot } from './security.js';
 import { createSelectionSourceBinding } from './sourceBinding.js';
 import { isCurrentBinding, queueSelection } from './baseWorker.js';
 import { runReaderCommand, validReaderMessage } from './readerService.js';
 
-// One response per private panel port. Content scripts cannot turn a selection into an action.
+// Separate manual capabilities from ordinary one-response commands and page events.
 chrome.runtime.onConnect.addListener((port) => {
+    if (port.name === 'pontix-manual-v1') return connectManual(chrome, port);
     if (port.name === 'pontix-calibre-selection') {
         port.onMessage.addListener(function once(message) {
             port.onMessage.removeListener(once);

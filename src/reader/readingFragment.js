@@ -1,4 +1,4 @@
-import { button, el, input, languages, select } from './readerSettings.js';
+import { button, el } from './readerSettings.js';
 import { selectionLanguage } from './readingAccess.js';
 
 // A drag through a word link selects text. A click still opens that word.
@@ -26,6 +26,27 @@ export function watchFragments(available, choose) {
         pop.style.top = Math.max(8, top) + 'px';
     }
     new ResizeObserver(position).observe(pop);
+    function openFragment(term, place, root) {
+        editing = true;
+        const head = el('div', '', 'fragment-title');
+        const cancel = button('×', close);
+        cancel.setAttribute('aria-label', 'Закрыть');
+        head.append(el('strong', term), cancel);
+        const slot = el('div');
+        slot.setAttribute('aria-live', 'polite');
+        pop.replaceChildren(head, slot);
+        pop.hidden = false;
+        document.getSelection()?.removeAllRanges();
+        choose({ term, place, language: root.lang, context: root.textContent, slot, close });
+        position();
+        cancel.focus({ preventScroll: true });
+    }
+    // A quoted construction is a suggested dictionary query, never a new page range.
+    close.expression = (trigger, term) => {
+        if (!available() || !trigger.isConnected || !document.getSelection()?.isCollapsed) return;
+        anchor = trigger.getBoundingClientRect();
+        openFragment(term, 'source', trigger);
+    };
     function inspect() {
         if (editing || dragging) return;
         close();
@@ -54,17 +75,7 @@ export function watchFragments(available, choose) {
         const start = button(
             term.includes(' ') ? 'Сохранить фразу' : 'Сохранить слово',
             () => {
-                editing = true;
-                const head = el('div', '', 'fragment-title');
-                const cancel = button('×', close);
-                cancel.setAttribute('aria-label', 'Закрыть');
-                head.append(el('strong', term), cancel);
-                const slot = el('div');
-                slot.setAttribute('aria-live', 'polite');
-                pop.replaceChildren(head, slot);
-                sel.removeAllRanges();
-                choose({ term, place, language: root.lang, context: root.textContent, slot, close });
-                position();
+                openFragment(term, place, root);
             },
             '',
             'save-fragment',
@@ -144,92 +155,4 @@ export async function fragmentSource(fragment, selection, known) {
     if (source !== 'auto') return source;
     if (!fromBook) return fragment.language || 'auto';
     return selectionLanguage({ selectedText: context }, detect);
-}
-
-export function offerPersonalMeaning({
-    host,
-    selection,
-    languageCode,
-    ownerId,
-    reader,
-    current,
-    onSaved,
-    translation,
-}) {
-    const term = selection.selectedText;
-    if (term.length > 300 || term.split(/\s+/u).length > 25) {
-        host.replaceChildren(el('p', 'Выделите часть выражения покороче.'));
-        return;
-    }
-    const label = translation ? 'Перевод · ' + translation.languageCode.toUpperCase() : 'Пример';
-    const original = selection.sentence?.trim();
-    const meaning = input(
-        label,
-        translation?.text || (original !== term ? original : '') || '',
-        translation ? 2000 : 4000,
-        'textarea',
-    );
-    meaning.rows = translation ? 2 : 3;
-    meaning.dir = 'auto';
-    if (!translation) meaning.placeholder = 'Пример на языке оригинала';
-    const destination = el('small');
-    const save = button(
-        'Сохранить в 2000nl',
-        async () => {
-            if (!current() || !meaning.value.trim() || save.disabled) return;
-            host.inert = true;
-            const reply = await reader('createFragment', {
-                ownerId,
-                languageCode,
-                headword: term,
-                ...(translation
-                    ? { translation: { languageCode: translation.languageCode, text: meaning.value.trim() } }
-                    : { example: meaning.value.trim() }),
-                sourceBinding: selection.sourceBinding,
-            });
-            if (!current()) return;
-            host.inert = false;
-            if (reply.success) return onSaved({ ...reply.result, languageCode });
-            const reason = {
-                existing_entry: 'Нашлось готовое значение. Откройте сохранение ещё раз.',
-                stale_selection: 'Выделите фрагмент ещё раз.',
-                created_not_collected:
-                    'Фраза в словаре, но добавить её в коллекцию не удалось. Выберите сохранённое значение ещё раз.',
-                choose_list: 'Не удалось однозначно определить коллекцию в 2000nl.',
-            };
-            save.disabled = true;
-            host.append(
-                el(
-                    'p',
-                    reason[reply.error] ||
-                        'Сохранение не подтверждено. Проверьте свой словарь перед повтором.',
-                    'error',
-                ),
-            );
-        },
-        'primary',
-        'confirm-meaning',
-    );
-    const update = () => {
-        destination.textContent = languageCode === 'auto' ? '' : 'Из Pontix · ' + languageCode.toUpperCase();
-        save.disabled = !meaning.value.trim() || languageCode === 'auto';
-    };
-    meaning.oninput = update;
-    host.replaceChildren();
-    if (languageCode === 'auto') {
-        const source = select({ auto: 'Язык выражения', ...languages }, 'auto', 'Язык выражения');
-        source.onchange = () => {
-            languageCode = source.value;
-            update();
-        };
-        host.append(source);
-    }
-    host.append(
-        el('strong', 'Новая запись в моём словаре', 'collect-title'),
-        el('small', label),
-        meaning,
-        destination,
-        save,
-    );
-    update();
 }

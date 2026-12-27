@@ -1,4 +1,4 @@
-import { button, el, languages } from './readerSettings.js';
+import { button, el, languages, select } from './readerSettings.js';
 
 const paths = {
     light: 'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0Z',
@@ -78,52 +78,164 @@ export function editLanguages(page, favorites, change) {
     page.append(list);
 }
 
-// Called only from a paste button. A delayed read must not replace typing,
-// a newer selection or a closed sheet. Pasted content never inherits site access.
-export async function pasteText(page, translate) {
-    const area = el('textarea'),
-        error = el('small', '', 'muted');
-    area.placeholder = 'Вставьте слово или фразу';
-    area.setAttribute('aria-label', area.placeholder);
+// Some short inputs score 100% in Chrome even when isReliable is false.
+// Translate only after the user can see and correct the proposed language.
+async function pasteLanguage(text) {
+    const words = text.match(/[\p{L}\p{M}]+/gu) || [];
+    if (!words.length || (words.length === 1 && words[0].length <= 4)) return null;
+    try {
+        const { languages: results, isReliable } = await chrome.i18n.detectLanguage(text);
+        const best = results[0];
+        const code = best?.language?.toLowerCase().split('-')[0];
+        if (!code || code === 'und' || !/^[a-z]{2,3}$/.test(code) || !(best.percentage >= 70)) return null;
+        if (!isReliable && (words.length < 2 || best.percentage < 95 || !languages[code])) return null;
+        return { code, tentative: !isReliable };
+    } catch {
+        return null;
+    }
+}
+
+export async function pasteText(page, translate, { connected, cancel, initialText, initialLanguage } = {}) {
+    const form = el('div', '', 'paste-editor');
+    const area = el('textarea');
+    area.id = 'paste-input';
+    area.placeholder = 'Введите текст';
+    area.setAttribute('aria-label', 'Текст для перевода');
+    area.setAttribute('aria-describedby', 'paste-hint');
     area.dir = 'auto';
-    area.rows = 5;
+    area.rows = 3;
+    area.spellcheck = false;
+    area.autocomplete = 'off';
+    const hint = el('small', '', 'muted');
+    hint.id = 'paste-hint';
+    hint.setAttribute('role', 'status');
+    const source = select({ '': 'Уточните язык', ...languages }, '', 'Язык оригинала');
+    source.id = 'paste-source';
+    const question = el('div', 'На каком языке этот текст?', 'paste-question');
+    question.id = 'paste-question';
+    question.setAttribute('role', 'status');
+    const notice = el(
+        'div',
+        connected
+            ? '2000nl передаст ИИ только введённый текст. Ответ может сохраниться в аккаунте.'
+            : 'Google получит только введённый текст.',
+    );
+    notice.className = 'paste-recipient';
     const run = button(
         'Перевести',
         () => {
-            if (area.isConnected && !run.disabled) translate(area.value.trim());
+            if (area.isConnected && !run.disabled) {
+                revision++;
+                translate(area.value.trim(), source.value);
+            }
         },
-        'primary',
+        '',
         'translate-paste',
     );
-    let generation = 0;
-    function update() {
+    const back = button(
+        initialText !== undefined ? '← К переводу' : '← К чтению',
+        () => {
+            revision++;
+            cancel?.();
+        },
+        '',
+        'cancel-paste',
+    );
+    const allow = button('Разрешить доступ и вставить', () => readClipboard(true), '', 'paste-allow');
+    allow.hidden = true;
+    form.append(back, el('h2', 'Текст для перевода'), area, hint, allow, question, source, notice, run);
+    page.append(form);
+
+    let revision = 0;
+    let edited = initialText !== undefined;
+    const current = (id) => revision === id && area.isConnected;
+    const sourceCount = source.length;
+    const valid = () => {
         const text = area.value.trim();
-        const tooLong = text.length > 2000 || text.split(/\s+/).length > 25;
-        error.textContent = tooLong ? 'Для перевода оставьте до 25 слов и 2 000 знаков.' : '';
-        run.disabled = !text || tooLong;
+        return text && text.length <= 2000 && text.split(/\s+/u).length <= 25;
+    };
+    function refresh(detecting = false) {
+        const ready = valid();
+        source.hidden = !ready;
+        question.hidden = detecting || !ready || !!source.value;
+        run.disabled = !ready || !source.value;
+    }
+    function setLanguage(code, tentative = false) {
+        if (/^[a-z]{2,3}$/.test(code) && code !== 'und') {
+            if (!languages[code]) source.add(new Option(code.toUpperCase(), code));
+            source.value = code;
+            if (tentative) source.selectedOptions[0].text = 'Похоже, ' + languages[code].toLowerCase();
+        }
+        refresh();
+    }
+    async function update(language) {
+        const id = ++revision;
+        const text = area.value.trim();
+        allow.hidden = true;
+        hint.textContent = text && !valid() ? 'Оставьте до 25 слов и 2 000 знаков.' : '';
+        source.value = '';
+        if (source.length > sourceCount) source.length = sourceCount;
+        for (const option of source.options)
+            if (option.value && option.text !== languages[option.value])
+                option.text = languages[option.value];
+        refresh(true);
+        if (!valid()) return;
+        if (language) return setLanguage(language);
+        const detected = await pasteLanguage(text);
+        if (current(id)) setLanguage(detected?.code, detected?.tentative);
     }
     area.oninput = () => {
-        generation++;
+        edited = true;
         update();
     };
-    page.append(area, error, run);
-    update();
-    area.retryPaste = async () => {
-        const attempt = ++generation;
-        area.focus();
-        try {
-            const text = (await navigator.clipboard.readText()).trim();
-            if (generation !== attempt || !area.isConnected) return;
-            if (!text) {
-                error.textContent = 'В буфере обмена нет текста.';
-                return;
-            }
-            area.value = text;
-            update();
-        } catch {
-            if (generation === attempt && area.isConnected)
-                error.textContent = 'Не удалось прочитать буфер. Вставьте текст в поле вручную.';
-        }
+    source.onchange = () => {
+        revision++;
+        if (languages[source.value]) source.selectedOptions[0].text = languages[source.value];
+        refresh();
     };
+
+    // Optional access is requested only by the explicit retry button after
+    // a denied read. Neither the header nor opening the panel requests it.
+    function pasteProblem(message, denied = false) {
+        if (!edited) {
+            area.value = '';
+            update();
+        }
+        hint.textContent = message;
+        allow.hidden =
+            !denied || !chrome.runtime.getManifest().optional_permissions?.includes('clipboardRead');
+        refresh();
+        area.focus();
+    }
+    async function readClipboard(requestAccess) {
+        const id = ++revision;
+        area.focus();
+        allow.hidden = true;
+        run.disabled = true;
+        try {
+            if (requestAccess) {
+                const granted = await chrome.permissions.request({ permissions: ['clipboardRead'] });
+                if (!current(id)) return;
+                if (!granted) return pasteProblem('Вставьте текст вручную.');
+                area.focus();
+            }
+            const text = (await navigator.clipboard.readText()).trim();
+            if (!current(id)) return;
+            if (!text) return pasteProblem('В буфере обмена нет текста.');
+            area.value = text;
+            edited = false;
+            await update();
+        } catch (error) {
+            if (!current(id)) return;
+            pasteProblem('Вставьте текст вручную.', !requestAccess && error?.name === 'NotAllowedError');
+        }
+    }
+    area.retryPaste = () => readClipboard(false);
+    if (initialText !== undefined) {
+        area.value = initialText;
+        area.focus();
+        return update(initialLanguage);
+    }
+    refresh();
     return area.retryPaste();
 }

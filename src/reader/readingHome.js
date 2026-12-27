@@ -1,7 +1,8 @@
+import { openManual } from './readingManual.js';
 import { checkReaderPage } from './readingConnection.js';
 import { icon, themePicker, editLanguages, pasteText } from './readingControls.js';
 import { button, el, languages } from './readerSettings.js';
-import { watchFragments, fragmentSource, offerPersonalMeaning } from './readingFragment.js';
+import { watchFragments, fragmentSource } from './readingFragment.js';
 import { renderPhrase, syncNotes } from './phrasePanel.js';
 import {
     selectionLanguage,
@@ -10,13 +11,52 @@ import {
     loadAligned,
     sentenceSelection,
 } from './readingAccess.js';
-import { showLibrary, chooseMeaning } from './readingLibrary.js';
+import { chooseMeaning } from './readingLibrary.js';
+import { rememberForm, clearForms, showLibrary, showRecord } from './readingHistory.js';
+import {
+    offerExpression,
+    paintSource,
+    decorateResults,
+    clauseSelection,
+    markSelection,
+} from './readingPresentation.js';
 
 const $ = (id) => document.getElementById(id);
 export async function startReading({ command, reader, session, open, home, state, theme, toast }) {
     document.body.classList.add('reading-home');
     const account = () => (session.connected ? session.user?.id : null);
     const grants = new Set();
+    const informed = new Set();
+    // Only the active reading path lives in the side panel, never in storage.
+    let clauseParent, lexical, viewTerm, lookupSlot, pastedOver, manual, returningArticle;
+    function endManual() {
+        if (!manual) return;
+        manual.close();
+        manual = undefined;
+        details.replaceChildren();
+        lexical = undefined;
+        showSource(selection.languageCode);
+        present();
+        if ($('manual-lookup')) $('manual-lookup').hidden = false;
+    }
+    const pasteHost = el('div');
+    pasteHost.hidden = true;
+    $('reading').prepend(pasteHost);
+    function closePaste() {
+        pasteHost.hidden = true;
+        pasteHost.replaceChildren();
+        $('active').hidden = !selection.selectedText;
+        $('empty').hidden = !!selection.selectedText;
+    }
+    function clearAccountViews() {
+        grants.clear();
+        informed.clear();
+        clearForms();
+        endManual();
+        pastedOver = undefined;
+        closePaste();
+    }
+
     let parentPhrase,
         alternate,
         expanded = false,
@@ -25,6 +65,8 @@ export async function startReading({ command, reader, session, open, home, state
     function resetViews() {
         if (expanded) selection = alternate.selection;
         if (parentPhrase) selection = parentPhrase.selection;
+        if (clauseParent) selection = clauseParent.selection;
+        clauseParent = undefined;
         parentPhrase = undefined;
         expanded = false;
         alternate = undefined;
@@ -56,13 +98,22 @@ export async function startReading({ command, reader, session, open, home, state
     const originLabel = el('small', '', 'source-language');
     $('selection').after(originLabel);
     function showSource(code) {
-        const known = code && code !== 'auto';
-        const label = known ? languages[code] || code.toUpperCase() : 'Язык не определён';
-        originLabel.textContent = label;
-        originLabel.title = known ? 'Язык оригинала · ' + code.toUpperCase() : label;
-        $('selection').lang = known ? code : '';
+        paintSource(originLabel, code, lexical, viewTerm);
+        $('selection').lang = code && code !== 'auto' ? code : '';
+    }
+    function present() {
+        decorateResults(panel, targets, lexical, plainResults);
+        if (selection.sourceBinding && account())
+            offerExpression(panel, selection.selectedText, closeFragment.expression);
+    }
+    function readingRecord(record) {
+        closeFragment();
+        showRecord({ open, reader, ownerId: account(), target: targets[0], home, record }).catch(() =>
+            toast('Не удалось открыть запись.', true),
+        );
     }
     panel.after(actions);
+    details.before($('questions'));
     panel.setAttribute('aria-live', 'polite');
     const menu = el('div', '', 'reading-menu');
     menu.hidden = true;
@@ -73,6 +124,7 @@ export async function startReading({ command, reader, session, open, home, state
             (targets.length > 3 ? ' +' + (targets.length - 3) : '');
     };
     function persist() {
+        if (manual && manual.target !== targets[0]) endManual();
         summary();
         chrome.storage.local
             .set({ readingHome: { targets, favorites, theme: state.theme } })
@@ -118,16 +170,16 @@ export async function startReading({ command, reader, session, open, home, state
                 targets = check.checked ? [...targets, code] : targets.filter((c) => c !== code);
                 refresh();
                 persist();
-                if (permitted && !$('reading').hidden) {
-                    details.replaceChildren();
+                if (permitted && !$('reading').hidden && pasteHost.hidden) {
+                    if (!selection.manual) details.replaceChildren();
                     renderTranslations();
                 }
             };
             const first = el('small', 'Первым');
             const move = button('↑', () => {
                 targets = [code, ...targets.filter((c) => c !== code)];
-                if (permitted && !$('reading').hidden) {
-                    details.replaceChildren();
+                if (permitted && !$('reading').hidden && pasteHost.hidden) {
+                    if (!selection.manual) details.replaceChildren();
                     renderTranslations();
                 }
                 check.focus({ preventScroll: true });
@@ -170,17 +222,45 @@ export async function startReading({ command, reader, session, open, home, state
             persist();
         });
     }
-    function paste() {
+    function paste(event, edit = false) {
+        endManual();
         close();
-        if ($('translate-paste')) return $('sheet').querySelector('textarea').retryPaste();
-        pasteText(open('Вставить текст'), (text) => {
-            pendingSave = false;
-            resetViews();
-            selection = { manual: true, selectedText: text };
-            home();
-            display();
-            $('run')?.click();
-        });
+        closeFragment();
+        if ($('paste-input')) return $('paste-input').retryPaste();
+        home();
+        $('active').hidden = true;
+        $('empty').hidden = true;
+        pasteHost.hidden = false;
+        pasteText(
+            pasteHost,
+            (text, languageCode) => {
+                pendingSave = false;
+                if (!selection.manual)
+                    pastedOver = { ...snapshot(), alternate, expanded, parentPhrase, clauseParent };
+                resetViews();
+                selection = { manual: true, selectedText: text, languageCode, plainOnly: true };
+                closePaste();
+                display({ permitted: true });
+            },
+            {
+                connected: !!account(),
+                cancel: () => {
+                    closePaste();
+                    $('paste-text').focus({ preventScroll: true });
+                },
+                ...(edit && { initialText: selection.selectedText, initialLanguage: selection.languageCode }),
+            },
+        );
+    }
+    function returnFromPaste() {
+        const previous = pastedOver;
+        pastedOver = undefined;
+        selection = previous?.selection || {};
+        parentPhrase = previous?.parentPhrase;
+        clauseParent = previous?.clauseParent;
+        alternate = previous?.alternate;
+        expanded = previous?.expanded || false;
+        display(previous);
     }
     function signInPage(save) {
         close();
@@ -202,7 +282,7 @@ export async function startReading({ command, reader, session, open, home, state
             leaving = !!session.connected;
         busy = true;
         permitted = false;
-        grants.clear();
+        clearAccountViews();
         close();
         revision++;
         home();
@@ -221,13 +301,14 @@ export async function startReading({ command, reader, session, open, home, state
     function library() {
         close();
         if (!account()) return signInPage(false);
-        showLibrary({ open, reader, ownerId: account() }).catch(() =>
+        showLibrary({ open, reader, ownerId: account(), target: targets[0], home }).catch(() =>
             toast('Не удалось открыть список.', true),
         );
     }
     function options() {
+        closePaste();
         if (!popup('settings')) return;
-        if (account()) menu.append(button('Мои слова и фразы', library, '', 'recent'));
+        if (account()) menu.append(button('Сохранённое', library, '', 'recent'));
         menu.append(
             button('Мои языки', manageLanguages, '', 'my-languages'),
             themePicker(state, (value) => {
@@ -250,7 +331,16 @@ export async function startReading({ command, reader, session, open, home, state
         else menu.append(button('Войти в 2000nl', () => signInPage(false), '', 'account-login'));
     }
     function snapshot() {
-        return { selection, permitted, aligned, child, plainMode, plainResults };
+        // Retain a completed article when the reader moves from a phrase to
+        // a word or the full sentence and back. Never revive pending writes.
+        const article =
+            !selection.manual &&
+            lookupSlot?.isConnected &&
+            lookupSlot.querySelector('.sense-article,.sense-option') &&
+            !lookupSlot.querySelector('[aria-busy="true"],button:disabled,.sense-retry')
+                ? { slot: lookupSlot, lexical, term: viewTerm, owner: account() }
+                : undefined;
+        return { selection, permitted, aligned, child, plainMode, plainResults, article };
     }
 
     // Plain results have no alignment. A deliberate click translates just the word.
@@ -268,7 +358,13 @@ export async function startReading({ command, reader, session, open, home, state
                     parentPhrase = { ...snapshot(), alternate, expanded, index: match.index };
                     alternate = undefined;
                     expanded = false;
-                    selection = { ...input, selectedText: match[0], plainOnly: true };
+                    selection = {
+                        ...input,
+                        selectedText: match[0],
+                        plainOnly: true,
+                        languageCode: $('selection').lang || input.languageCode,
+                        sentence: input.sentence || input.selectedText,
+                    };
                     display({ permitted: true });
                     $('back-phrase')?.focus({ preventScroll: true });
                 },
@@ -305,7 +401,31 @@ export async function startReading({ command, reader, session, open, home, state
         $('sentence-toggle')?.focus({ preventScroll: true });
     }
 
+    function changeClause(next) {
+        if (next) {
+            clauseParent = snapshot();
+            selection = next;
+            display({ permitted: true });
+        } else {
+            const previous = clauseParent;
+            clauseParent = undefined;
+            selection = previous.selection;
+            display(previous);
+        }
+    }
+
     function display(view) {
+        endManual();
+        returningArticle = view?.article;
+        closePaste();
+        lexical = undefined;
+        lookupSlot = undefined;
+        viewTerm = selection.selectedText;
+        $('sentence').hidden = true;
+        $('selection').hidden = false;
+        $('selection').classList.remove('clause-original');
+        $('selection').removeAttribute('lang');
+
         closeFragment();
         controls.replaceChildren();
         aligned = view?.aligned;
@@ -338,9 +458,11 @@ export async function startReading({ command, reader, session, open, home, state
             return;
         }
         originLabel.textContent = '';
-        detected = selectionLanguage(selection, (text) => chrome.i18n.detectLanguage(text));
+        detected = selection.languageCode
+            ? Promise.resolve(selection.languageCode)
+            : selectionLanguage(selection, (text) => chrome.i18n.detectLanguage(text));
         detected.then((code) => {
-            if (rev === revision) showSource(aligned?.source || code);
+            if (rev === revision) showSource(lexical?.languageCode || aligned?.source || code);
         });
         $('selection').textContent = text;
         $('selection').classList.toggle('long', text.length > 55);
@@ -355,10 +477,40 @@ export async function startReading({ command, reader, session, open, home, state
             if (rev !== revision || busy) return;
             if (permitted) return;
             permitted = true;
+            if (connected && scope) informed.add(scope.key);
             actions.replaceChildren();
-            const saveAfter = pendingSave;
+
             pendingSave = false;
-            renderTranslations(saveAfter);
+            renderTranslations();
+            if (clause)
+                $('questions').append(
+                    button(
+                        'Перевести фразу «' + clause.selectedText + '»',
+                        () => changeClause(clause),
+                        'clause-link',
+                        'expand-clause',
+                    ),
+                );
+            if (selection.manual && connected) {
+                const lookup = button(
+                    'Найти в словаре 2000nl',
+                    () => {
+                        if (!permitted || rev !== revision || !account() || lookup.hidden) return;
+                        manual = openManual({
+                            ownerId: account(),
+                            languageCode: selection.languageCode,
+                            target: targets[0],
+                            text,
+                        });
+                        manual.target = targets[0];
+                        lookup.hidden = true;
+                        choose(text, selection.languageCode, undefined, manual);
+                    },
+                    'clause-link',
+                    'manual-lookup',
+                );
+                $('questions').append(lookup);
+            }
             if (connected || expanded) return;
             if (selection.sourceBinding) {
                 const save = button('Сохранить', () => signInPage(true), 'primary', 'save-meaning');
@@ -368,6 +520,11 @@ export async function startReading({ command, reader, session, open, home, state
         };
         if (parentPhrase) {
             controls.append(button('← К фразе', toPhrase, 'back-phrase', 'back-phrase'));
+        } else if (selection.manual) {
+            controls.append(
+                button('← К чтению', returnFromPaste, '', 'back-reading'),
+                button('Изменить', () => paste(null, true), '', 'edit-paste'),
+            );
         } else if (!pendingSave && (expanded || sentenceSelection(selection))) {
             const clipped = selection.sentence?.length >= 498;
             const label = clipped ? 'Весь фрагмент ↗' : 'Всё предложение ↗';
@@ -380,11 +537,21 @@ export async function startReading({ command, reader, session, open, home, state
             toggle.setAttribute('aria-describedby', 'translation-info');
             controls.append(toggle);
         }
+        const clause =
+            !parentPhrase && !expanded && !clauseParent && !selection.manual && clauseSelection(selection);
+        if (clauseParent && !parentPhrase && !expanded) {
+            const original = el('div', selection.originalText, 'clause-original');
+            const caption = el('div', 'Переводим фразу', 'clause-caption');
+            caption.append(button('Только выделение', () => changeClause(null), '', 'original-only'));
+            controls.append(original, caption);
+        }
         const note = el('div', '', 'reading-info');
         note.hidden = true;
         note.id = 'translation-info';
         const policy = connected
-            ? '2000nl передаёт ИИ выделение и предложение для контекста. Перевод может сохраняться в аккаунте для повторного чтения.'
+            ? selection.manual
+                ? '2000nl получает введённый текст без адреса страницы.'
+                : '2000nl ищет статью в словаре и передаёт ИИ выделение и предложение для перевода. Ответ может сохраняться в аккаунте.'
             : 'Google получает только текст, который вы переводите.';
         if (scope && !pendingSave) {
             const auto = button(
@@ -433,6 +600,16 @@ export async function startReading({ command, reader, session, open, home, state
         );
         submit.setAttribute('aria-describedby', note.id);
         actions.append(submit);
+        if (connected && !selection.manual && !expanded && (!scope || !informed.has(scope.key))) {
+            const notice = el(
+                'small',
+                selection.sentence && selection.sentence !== text
+                    ? '2000nl получит выделение и предложение для перевода с ИИ и поиска в словаре.'
+                    : '2000nl получит выделение для перевода с ИИ и поиска в словаре.',
+                'reading-consent',
+            );
+            actions.append(notice);
+        }
         if (pendingSave)
             actions.append(
                 button(
@@ -450,31 +627,47 @@ export async function startReading({ command, reader, session, open, home, state
         () => permitted && account() && selection.sourceBinding && !$('reading').hidden && !busy,
         (fragment) => choose(fragment.term, undefined, fragment),
     );
-    // A word gloss, an explanation or a translation of the surrounding
-    // sentence is not an exact translation of a newly selected fragment.
-    function exactTranslation(term, source) {
-        if (source === 'auto' || term !== selection.selectedText.trim()) return;
-        const languageCode = targets.find((t) => t !== source);
-        if (!languageCode) return;
-        const row = aligned?.translations.find((r) => r.target === languageCode);
-        const text = (
-            row
-                ? row.segments.map((s) => s.text).join('')
-                : plainResults.get(languageCode)?.result?.translatedText
-        )?.trim();
-        if (text && text.length <= 2000 && text !== term) return { languageCode, text };
+    function autoLookup(term, source) {
+        if (!account() || !selection.sourceBinding || (expanded && child === undefined) || !term) return;
+        if (lookupSlot?.isConnected && viewTerm === term && lookupSlot.dataset.target === targets[0]) return;
+        viewTerm = term;
+        const stored = returningArticle;
+        returningArticle = undefined;
+        if (
+            stored &&
+            stored.owner === account() &&
+            stored.term === term &&
+            stored.slot.dataset.target === targets[0]
+        ) {
+            lexical = stored.lexical;
+            lookupSlot = stored.slot;
+            details.replaceChildren(lookupSlot);
+            showSource(lexical?.languageCode || source);
+            present();
+            return;
+        }
+        lexical = undefined;
+        showSource(source);
+        present();
+        choose(term, source);
     }
-    async function choose(term = selection.selectedText, source, fragment) {
+    async function choose(term, source, fragment, manualView) {
         const rev = revision,
             id = account(),
             slot = fragment?.slot || el('div');
-        if (!permitted || !id || !selection.sourceBinding) return;
+        if (!permitted || !id || (!selection.sourceBinding && !manualView)) return;
+        const target = targets[0];
         if (!fragment) {
+            slot.dataset.target = target;
+            lookupSlot = slot;
             details.replaceChildren(slot);
-            if (term !== selection.selectedText) details.prepend(el('strong', term));
         }
-        const current = () => rev === revision && slot.isConnected && account() === id;
-        if (!fragment) slot.append(el('small', 'Ищем в словарях 2000nl…'));
+        const current = () =>
+            (rev === revision || (!fragment && !manualView && lookupSlot === slot)) &&
+            slot.isConnected &&
+            account() === id &&
+            targets[0] === target &&
+            (!manualView || manualView === manual);
         const known = source || aligned?.source || (await detected);
         if (!current()) return;
         const languageCode = fragment ? await fragmentSource(fragment, selection, known) : known || 'auto';
@@ -486,56 +679,27 @@ export async function startReading({ command, reader, session, open, home, state
                 ? fragment.context
                 : selection.sentence;
         await chooseMeaning({
-            selection: { ...selection, selectedText: term, sentence: context },
+            selection: manualView
+                ? { manual: true, selectedText: term, sourceBinding: { manual: true } }
+                : { ...selection, selectedText: term, sentence: context },
             host: slot,
             ownerId: id,
-            reader,
+            reader: manualView?.reader || reader,
             languageCode,
-            target: targets[0],
-            hints: fragment
-                ? {}
-                : Object.fromEntries(
-                      targets.map((code) => [
-                          code,
-                          panel
-                              .querySelector('[data-target="' + code + '"] .translated')
-                              ?.textContent?.trim(),
-                      ]),
-                  ),
+            target,
             current,
-            onMissing: (args) =>
-                offerPersonalMeaning({
-                    ...args,
-                    translation: exactTranslation(args.selection.selectedText, languageCode),
-                }),
-            onSaved: (result) => {
-                slot.replaceChildren(
-                    el('p', result.already ? 'Это значение уже в 2000nl.' : 'Сохранено в 2000nl.', 'muted'),
-                );
-                const savedCode = result.languageCode || languageCode;
-                if (savedCode && savedCode !== 'auto')
-                    slot.append(el('small', 'Из Pontix · ' + savedCode.toUpperCase()));
-                if (result.recentFailed) slot.append(el('p', 'Браузер не смог запомнить дату сохранения.'));
-                else
-                    slot.append(
-                        button(
-                            'Мои слова и фразы',
-                            () => {
-                                closeFragment();
-                                library();
-                            },
-                            'muted',
-                        ),
-                    );
-                if (fragment) return;
-                const save = $('save-meaning');
-                if (save) {
-                    save.textContent = 'Сохранено';
-                    save.disabled = true;
-                }
-            },
+            onInfo: fragment
+                ? undefined
+                : (info) => {
+                      if (!current()) return;
+                      lexical = info;
+                      showSource(info.languageCode || languageCode);
+                      present();
+                  },
+            onSaved: ({ entryId, languageCode }) =>
+                rememberForm({ ownerId: id, entryId, languageCode, form: term, manual: !!manualView }),
+            onRecord: readingRecord,
         });
-        if (!fragment && current()) slot.scrollIntoView({ block: 'nearest' });
     }
     let detected;
     function expired(reply) {
@@ -544,7 +708,7 @@ export async function startReading({ command, reader, session, open, home, state
             !['missing_2000nl_session', 'invalid_grant', '2000nl_session_changed'].includes(reply.error)
         )
             return false;
-        grants.clear();
+        clearAccountViews();
         resetViews();
         permitted = false;
         revision++;
@@ -560,7 +724,7 @@ export async function startReading({ command, reader, session, open, home, state
         actions.replaceChildren(button('Войти в 2000nl', () => signInPage(false), 'soft'));
         return true;
     }
-    async function alignedView(ownerId, saveAfter) {
+    async function alignedView(ownerId) {
         const rev = revision,
             attempt = ++loadId,
             input = selection;
@@ -575,7 +739,7 @@ export async function startReading({ command, reader, session, open, home, state
             if (!reply || !current() || expired(reply)) return;
             if (reply.success && reply.result.translatedText) {
                 plainResults.set(reply.result.target, reply);
-                renderTranslations(saveAfter, true);
+                renderTranslations(true);
                 return;
             }
             if (
@@ -591,7 +755,7 @@ export async function startReading({ command, reader, session, open, home, state
                           : 'Не удалось разобрать выделение.';
                 panel.replaceChildren(
                     el('p', msg, 'muted'),
-                    button('Повторить', () => alignedView(ownerId, saveAfter), 'soft'),
+                    button('Повторить', () => alignedView(ownerId), 'soft'),
                 );
                 if (reply.status !== 429)
                     panel.append(
@@ -601,7 +765,7 @@ export async function startReading({ command, reader, session, open, home, state
                                 loadId++;
                                 aligned = child = undefined;
                                 panel.replaceChildren();
-                                renderTranslations(false, true);
+                                renderTranslations(true);
                             },
                             'muted',
                         ),
@@ -629,37 +793,39 @@ export async function startReading({ command, reader, session, open, home, state
             },
             onView: (term, source, id) => {
                 child = id;
-                showSource(source);
                 $('selection').classList.toggle('long', term.length > 55);
-                if (!input.sourceBinding || (expanded && id === undefined)) return;
-                actions.append(button('Сохранить', () => choose(term, source), 'primary', 'save-meaning'));
-                if (saveAfter) {
-                    saveAfter = false;
-                    choose(term, source);
-                }
+                viewTerm = term;
+                lexical = undefined;
+                showSource(source);
+                if (expanded && id === undefined) markSelection($('selection'), alternate.selection);
+                present();
+                autoLookup(term, source);
             },
         });
     }
-    function renderTranslations(saveAfter = false, plain = false) {
+    function renderTranslations(plain = false) {
         closeFragment();
         if (plain) plainMode = true;
-        if (account() && !plainMode) return alignedView(account(), saveAfter);
+        if (account() && !plainMode) return alignedView(account());
         if (panel.dataset.revision !== String(revision)) {
             panel.dataset.revision = String(revision);
-            if (account()) {
-                plainWords(selection);
-                if (selection.sourceBinding && !expanded) {
-                    actions.append(button('Сохранить', () => choose(), 'primary', 'save-meaning'));
-                    if (saveAfter) choose();
-                }
-            }
+            if (account()) plainWords(selection);
+            if (expanded) markSelection($('selection'), alternate.selection);
         }
         const rev = revision,
             id = account(),
             input = selection;
         for (const node of [...panel.children]) if (!targets.includes(node.dataset.target)) node.remove();
-        const updateNotes = () =>
+        const updateNotes = () => {
             syncNotes(panel, targets, (code) => plainResults.get(code)?.result?.translatorComment);
+            present();
+            if (panel.querySelector('.translated') && id) {
+                detected.then((code) => {
+                    if (rev === revision && permitted && account() === id)
+                        autoLookup(input.selectedText, code);
+                });
+            }
+        };
         for (const target of targets) {
             const existing = [...panel.children].find((el) => el.dataset.target === target);
             if (existing) {
@@ -722,6 +888,7 @@ export async function startReading({ command, reader, session, open, home, state
     icon($('settings'), 'menu', 'Меню Pontix');
     $('profiles').before(icon(button('', paste, '', 'paste-text'), 'paste', 'Вставить текст'));
     $('home').onclick = () => {
+        closePaste();
         close();
         home();
     };
@@ -738,7 +905,10 @@ export async function startReading({ command, reader, session, open, home, state
             const info = controls.querySelector('.info-button[aria-expanded="true"]');
             if (info) info.click();
             else if (!menu.hidden) close();
+            else if ($('history-back')) $('history-back').click();
+            else if (!pasteHost.hidden) $('cancel-paste')?.click();
             else if (parentPhrase && !$('reading').hidden) toPhrase();
+            else if (selection.manual && !$('reading').hidden) returnFromPaste();
             else home();
         }
     });
@@ -747,7 +917,7 @@ export async function startReading({ command, reader, session, open, home, state
         if (area !== 'local' || busy || !changes.pontix2000nlConnectSession) return;
         const change = changes.pontix2000nlConnectSession;
         if (change.oldValue?.user?.id === change.newValue?.user?.id) return;
-        grants.clear();
+        clearAccountViews();
         resetViews();
         pendingSave = false;
         permitted = false;
@@ -764,6 +934,7 @@ export async function startReading({ command, reader, session, open, home, state
     await observePanelSelections(
         chrome,
         (s) => {
+            pastedOver = undefined;
             resetViews();
             selection = s;
             pendingSave = false;

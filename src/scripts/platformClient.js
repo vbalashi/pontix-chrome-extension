@@ -292,7 +292,7 @@ export async function performPlatformLookup(params = {}) {
 
 // The platform may use the first built-in article translation in the
 // summary when no account translation is ready. It has no target tag.
-function readingMeaning(item, target) {
+export function readingMeaning(item, target) {
     const content = item.entry.content || {};
     const metadata = item.translation || content.translation;
     const code = value => typeof value === 'string' ? value.toLowerCase().split(/[-_]/)[0] : '';
@@ -303,12 +303,18 @@ function readingMeaning(item, target) {
     ]);
     const summary = content.summary || {};
     const builtIn = translations.find(([, value]) => value && value === summary.definitionTranslation);
+    const definitionLanguage = builtIn?.[0] || translationLanguage;
+    const nativeTranslation = translations.find(([language]) => language === target)?.[1] || '';
+    const translated = translationLanguage === target;
+    const text = value => typeof value === 'string' ? value.trim().slice(0, 8000) : '';
+    const label = (translated && text(content.headwordTranslation)) || text(nativeTranslation);
+    const description = definitionLanguage === target ? text(summary.definitionTranslation) : '';
     return {
         personal: item.dictionary?.kind === 'user' && item.availableActions?.includes('update-user-entry') === true,
         accountLanguage, translationLanguage,
-        definitionLanguage: builtIn?.[0] || translationLanguage,
-        nativeTranslation: translations.find(([language]) => language === target)?.[1] || '',
-        example: typeof summary.example === 'string' ? summary.example : '',
+        definitionLanguage, nativeTranslation, label, description,
+        example: text(summary.example),
+        exampleTranslation: translated ? text(summary.exampleTranslation) : '',
     };
 }
 
@@ -317,6 +323,14 @@ export async function lookupPanelDictionary(params) {
     if (!response.success) return response;
     const items = response.result.items;
     if (!Array.isArray(items)) return { success: false, error: 'invalid_lookup_response' };
+    // Skipping a malformed row can turn an incomplete lookup into an offer to create a duplicate.
+    if (params.readingTarget && items.some(item => !validUuid(item?.entry?.id) ||
+        typeof item.entry.headword !== 'string' || !item.entry.headword.trim() ||
+        !/^[a-z]{2,3}$/.test(item.entry.languageCode || '') ||
+        (params.languageCode && item.entry.languageCode !== params.languageCode) ||
+        typeof item.match?.relation !== 'string' || !item.match.relation)) {
+        return { success: false, error: 'invalid_lookup_response' };
+    }
     const text = value => typeof value === 'string' ? value : '';
     return {
         success: true,

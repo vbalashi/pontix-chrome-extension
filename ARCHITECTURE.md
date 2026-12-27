@@ -167,7 +167,12 @@ Chrome storage namespace in the same profile. See the
   Reloads require a click and another check of the active tab.
 - `readingControls.js` owns theme selection, favorite languages and explicit
   paste preview. The header reads the clipboard only on a user click. The
-  panel persists language codes and theme locally, never clipboard content.
+  optional clipboardRead permission is requested only on a second explicit
+  action after access was denied. The panel persists language codes and theme
+  locally, never clipboard content. readingManual.js and readerManual.js use
+  a dedicated panel port. The worker checks the live side panel, account,
+  input, chosen source language, returned IDs or draft and five-minute TTL.
+  Closing the port invalidates the grant. No site or URL is inherited.
 - `readingHome.js` owns the default Reader panel. `readingAccess.js` scores the
   selection and sentence locally, scopes in-memory grants to origin, recipient
   and account, and routes requests through the panel port. Guest Google requests
@@ -180,21 +185,24 @@ Chrome storage namespace in the same profile. See the
   requests a word separately. Errors never switch recipients or automatically
   trigger plain fallback. Only reader-v1 deployments guarantee the new 30-day
   cache policy. The open panel retains only the current selection and its views.
-  `readingLibrary.js` projects local addition receipts and offers existing
-  meanings only after explicit intent. The first target controls dictionary
-  labels. A summary can contain an article's built-in translation, even when
-  account metadata requests another language. The worker projects tagged
-  translations and checks cached definitions by entry ID and target. New
-  translations require a separate click. Context matches only affect order.
-  `readingFragment.js` handles panel text
-  ranges. Selecting text makes no requests. The explicit save preview uses
-  dictionary lookup and the current page binding as a freshness guard. It
-  never asserts that a reconstructed expression has a literal page offset.
-  On confirmed creation, the platform receives a headword and either an
-  original example or a language-tagged translation of that exact selection.
-  Neither an enclosing translation nor an explanatory note is a definition.
-  The worker rechecks exact matches and forms before writing. This path
-  never starts learning or writes to the translation cache.
+  `readingPresentation.js` builds annotated text with DOM nodes and verifies
+  offsets before marking a range. A wider clause requires an explicit click.
+  `readingLibrary.js` displays an article or a choice of meanings. The
+  signed-in page translation grant includes dictionary lookup. The manual
+  path requires a separate lookup. Only a confirmed sense or a unique exact
+  contextual example can distinguish one result among several. A sole
+  result still needs explicit confirmation before writing. The first target
+  controls labels. The worker checks cached definitions by entry ID and
+  target regardless of account metadata. A cache miss requires a separate
+  click to request translation.
+  `readingFragment.js` previews a subrange without traffic until requested.
+  Reconstructed expressions never claim a literal page offset. The current
+  page binding is a freshness guard. `readerArticles.js` prepares an original
+  definition, example and optional translation after a successful empty
+  lookup and separate consent. The worker rechecks for existing forms before
+  creation. If linking fails after creation, retry only collection membership.
+  Adding a meaning never starts learning. `readingHistory.js` resolves IDs
+  to articles on demand. Only the open session can display the selected form.
   The standard smoke uses a personalized
   profile. Set `READER_ACCESS_SMOKE=1` for the default panel and
   `READER_PHRASE_SMOKE=1` for the personal structured-response path.

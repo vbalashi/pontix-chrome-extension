@@ -48,6 +48,7 @@ const manifest = {
     description: 'Переводы в контексте, личные заметки и коллекции 2000nl.',
     minimum_chrome_version: '119',
     permissions: ['activeTab', 'identity', 'storage', 'sidePanel', 'contextMenus'],
+    optional_permissions: ['clipboardRead'],
     host_permissions: urls.map((u) => u + '/*'),
     content_security_policy: {
         extension_pages: "script-src 'self'; object-src 'none'; connect-src 'self' " + urls.join(' '),
@@ -85,6 +86,8 @@ for (const f of [
     'calibreFrame',
     'readerFrames',
     'readerService',
+    'readerArticles',
+    'readerManual',
     'readerProviders',
     'phraseAnalysis',
     'readerWorker',
@@ -96,6 +99,12 @@ for (const f of [
     'reader.js',
     'readingAccess.js',
     'readingLibrary.js',
+    'readingManual.js',
+    'readingHistory.js',
+    'readingHistory.css',
+    'readingArticle.css',
+    'readingPaste.css',
+    'readingPresentation.js',
     'readingConnection.js',
     'readingFragment.js',
     'readingHome.js',
@@ -111,6 +120,11 @@ for (const f of [
 ])
     copy('src/reader/' + f, 'html/' + f);
 copy('src/reader/icons', 'icons');
+const logo = fs.readFileSync(path.join(out, 'html/night.svg'), 'utf8');
+fs.writeFileSync(
+    path.join(out, 'html/day.svg'),
+    logo.replaceAll('#78DAB7', '#116B55').replaceAll('#F2F1EE', '#242529'),
+);
 const sidebarPath = path.join(out, 'html/sidebar.html');
 fs.writeFileSync(
     sidebarPath,

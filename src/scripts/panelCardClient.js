@@ -43,18 +43,27 @@ async function generateCardDraft(params, message) {
     return { success: true, result: { ...preview, draft } };
 }
 
-async function saveCardDraft(params, { draft }) {
+// Project only the fields of the preview the user can add. Draft translations
+// use these same sections to align the meaning and example with the overlay.
+export function generatedItem(draft) {
     const { headword, languageCode, definition, example, partOfSpeech, notes } = draft;
-    const reply = await postPlatformQuery({ ...params, expectedUserId: draft.ownerId }, '/api/platform/v1/user-dictionary/generated-entry', {
-        clickedForm: headword, languageCode, draftSetId: draft.draftSetId, candidateId: draft.candidateId, revision: draft.revision,
-        item: {
-            entry: {
-                headword, languageCode, contentFingerprint: draft.contentFingerprint,
-                content: { headword, languageCode, partOfSpeech, summary: { definition, example },
-                    sections: notes ? [{ kind: 'note', text: notes }] : [] },
-            },
-            generation: { provider: draft.provider, model: draft.model, promptVersion: draft.promptVersion },
+    const sections = [{ kind: 'meaning', text: definition }];
+    if (example) sections.push({ kind: 'example', text: example });
+    if (notes) sections.push({ kind: 'note', text: notes });
+    return {
+        entry: {
+            headword, languageCode, contentFingerprint: draft.contentFingerprint,
+            content: { headword, languageCode, partOfSpeech, summary: { definition, example }, sections },
         },
+        generation: { provider: draft.provider, model: draft.model, promptVersion: draft.promptVersion },
+    };
+}
+
+async function saveCardDraft(params, { draft }) {
+    const reply = await postPlatformQuery({ ...params, expectedUserId: draft.ownerId }, '/api/platform/v1/user-dictionary/generated-entry', {
+        clickedForm: draft.headword, languageCode: draft.languageCode, draftSetId: draft.draftSetId,
+        candidateId: draft.candidateId, revision: draft.revision, item: generatedItem(draft),
+        ...(params.draftTranslation && { draftTranslation: params.draftTranslation }),
     }, 'save_draft_failed');
     if (!reply.success) return reply;
     if (reply.result.ok !== true || !reply.result.entryId) return responseError('invalid_save_response');
