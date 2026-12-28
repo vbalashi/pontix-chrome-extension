@@ -175,9 +175,18 @@ Chrome storage namespace in the same profile. See the
   Closing the port invalidates the grant. No site or URL is inherited.
 - `readingHome.js` owns the default Reader panel. `readingAccess.js` scores the
   selection and sentence locally, scopes in-memory grants to origin, recipient
-  and account, and routes requests through the panel port. Guest Google requests
-  contain the selection only. Signed-in translations use the account-bound
-  platform route with sentence context. The worker validates the occurrence,
+  and account, and routes requests through the panel port. The worker reads
+  `GET /api/platform/v1/reader-access` with the connected account and no text.
+  Google receives only the selected text for guests, Free accounts and unknown
+  access. The signed-in dictionary lookup works independently of Google.
+  An allowed contextual translation uses the account-bound platform route
+  and includes the sentence. This also covers noncommercial deployments.
+  Returning from billing refreshes access. A change of recipient clears
+  ephemeral results and site consent. The platform authorizes each translation.
+  Run the Reader smoke with both `READER_ACCESS_SMOKE=1` and
+  `READER_PREMIUM_SMOKE=1` to cover these transitions, plus
+  `node tests/smoke/preferences.cjs` to check subscription states in settings.
+  The worker validates the occurrence,
   the ordered target set and all linked word IDs in the reader-v1 projection.
   A matching single-target platform-text-translation-v3 success supplies the
   first requested translation on older deployments. Only the remaining targets

@@ -454,6 +454,7 @@ async function run() {
             await until('one more guest translation', () => fixture.calls.personal === 6);
             await click('explain-selection');
         }
+        if (process.env.READER_PREMIUM_SMOKE) fixture.calls.free = true;
         await click('connect-sign-in');
         const consent = await target(profile, (url) => url.startsWith(origin + '/connect/authorize'));
         await consent.evaluate("document.getElementById('approve').click()");
@@ -486,6 +487,78 @@ async function run() {
             console.log('PASS distinct client IDs and isolated sessions in one profile');
         }
         console.log('Connected');
+        if (process.env.READER_PREMIUM_SMOKE) {
+            assert.ok(process.env.READER_ACCESS_SMOKE);
+            await select(word);
+            await waitFor('#run');
+            assert.ok(await panel.evaluate(`document.querySelector('.reading-consent').textContent.includes('Google') &&
+                document.querySelector('#follow-site').getAttribute('aria-checked') === 'false'`));
+            await click('follow-site');
+            await waitFor('#open-billing');
+            await until('free account uses Google and retains dictionary access', () =>
+                fixture.calls.personal === 8 && fixture.calls.lookup > 0);
+            assert.equal(fixture.calls.translate, 0);
+            await clickSelector('.offer-heading button');
+            await waitFor('.offer-example');
+            await shot('free');
+            await click('follow-site');
+            fixture.calls.googleError = true;
+            await select(phrase);
+            await select(word);
+            await click('run');
+            await waitFor('#translations button');
+            await waitFor('.sense-option');
+            await panel.evaluate(
+                "Array.from(document.querySelectorAll('.sense-option')).find(el=>el.querySelector('.sense-name').textContent==='Book').click()",
+            );
+            await clickSelector('.sense-article .sense-add');
+            await waitFor('.sense-saved');
+            assert.equal(fixture.collections.added, 1);
+            assert.equal(fixture.calls.translate, 0);
+            fixture.calls.googleError = false;
+            await click('follow-site');
+            console.log('PASS Free saves a meaning during Google outage');
+            const tab = ctx.waitForEvent('page', { timeout: 5000 });
+            await click('open-billing');
+            const billing = await tab;
+            await until('billing screen', () => fixture.calls.billing);
+            assert.equal(billing.url(), origin + '/?destination=billing');
+            fixture.calls.free = false;
+            await billing.close();
+            await web.bringToFront();
+            await select(phrase);
+            await until('return from billing resets consent', () => panel.evaluate(`
+                document.querySelector('#follow-site')?.getAttribute('aria-checked') === 'false' &&
+                document.querySelector('.reading-consent')?.textContent.includes('ИИ')`));
+            assert.equal(fixture.calls.personal, 10);
+            assert.equal(fixture.calls.translate, 0);
+            await click('run');
+            await until('contextual translation', () => fixture.calls.translate === 2);
+            await waitFor('.reading-note');
+            fixture.calls.accessError = true;
+            await panel.evaluate("window.dispatchEvent(new Event('focus'))");
+            await waitFor('#run');
+            assert.ok(!(await visible('.translated')));
+            await click('run');
+            await waitFor('#retry-access');
+            await until('Google is available during an access outage', () => fixture.calls.personal === 12);
+            assert.ok(!(await visible('#open-billing')));
+            fixture.calls.accessError = false;
+            await click('retry-access');
+            await waitFor('#run');
+            fixture.calls.denied = true;
+            await click('run');
+            await until('expired Premium', () => fixture.calls.denials === 1);
+            await waitFor('#run');
+            assert.equal(fixture.calls.personal, 12);
+            assert.equal(fixture.calls.translate, 2);
+            await click('run');
+            await waitFor('#open-billing');
+            await until('explicit Google consent after downgrade', () => fixture.calls.personal === 14);
+            assert.equal(fixture.calls.denials, 1);
+            console.log('PASS Google with account, billing return, access error, retry, downgrade without legacy fallback');
+            return;
+        }
         if (process.env.READER_ACCESS_SMOKE) {
             await select(word);
             await waitFor('#run');

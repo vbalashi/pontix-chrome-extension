@@ -231,6 +231,10 @@ export async function postPlatformQuery(params, path, body, failureCode) {
     return requestPlatform(params, path, 'POST', body, failureCode);
 }
 
+export async function getReaderAccess(params) {
+    return requestPlatform(params, '/api/platform/v1/reader-access', 'GET', undefined, 'access_unavailable');
+}
+
 export async function getCollectionPage(params, languageCode, cursor) {
     const query = new URLSearchParams({ languageCode, limit: '100' });
     if (cursor) query.set('cursor', JSON.stringify(cursor));
@@ -260,6 +264,7 @@ async function requestPlatform(params, path, method, body, failureCode) {
     if (state.generation !== generation) return sessionChanged();
     const response = await params.fetchImpl(url, {
         method,
+        ...(method === 'GET' && { cache: 'no-store' }),
         redirect: 'error',
         headers: {
             ...(method === 'POST' && { 'Content-Type': 'application/json' }),

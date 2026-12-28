@@ -98,6 +98,8 @@ for (const f of [
     'sidebar.html',
     'reader.css',
     'reader.js',
+    'readingPremium.js',
+    'readingPreferences.css',
     'readingAccess.js', 'readingLocale.js', 'readingMessages.js', 'readingPreferences.js',
     'readingLibrary.js',
     'readingManual.js',

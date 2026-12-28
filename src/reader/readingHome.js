@@ -1,4 +1,5 @@
 import { msg, textNode, write, attribute, uiLocale, setLocale, refreshLocale } from './readingLocale.js';
+import { openBilling, premiumOffer, accessProblem } from './readingPremium.js';
 import { attachDiscussion } from './readingDiscussion.js';
 import { openManual } from './readingManual.js';
 import { checkReaderPage } from './readingConnection.js';
@@ -39,6 +40,9 @@ function translationProblem(reply, account, fallback) {
 export async function startReading({ command, reader, session, open, home, state, theme, toast }) {
     document.body.classList.add('reading-home');
     const account = () => (session.connected ? session.user?.id : null);
+    let access = { success: false };
+    let accessGeneration = 0;
+    const useAI = () => !!account() && access.success && access.result.contextTranslation === 'allowed';
     const grants = new Set();
     const informed = new Set();
     // Only the active reading path lives in the side panel, never in storage.
@@ -64,6 +68,8 @@ export async function startReading({ command, reader, session, open, home, state
         $('empty').hidden = !!selection.selectedText;
     }
     function clearAccountViews() {
+        accessGeneration++;
+        access = { success: false };
         grants.clear();
         chats.clear();
         informed.clear();
@@ -116,7 +122,7 @@ export async function startReading({ command, reader, session, open, home, state
     const originLabel = el('small', '', 'source-language');
     $('selection').after(originLabel);
     function updateIntent() {
-        if (!account() || pendingSave) return;
+        if (!useAI() || pendingSave) return;
         for (const [id, source] of [['run', $('selection').lang], ['translate-paste', $('paste-source')?.value]]) {
             const submit = $(id);
             if (submit)
@@ -129,17 +135,26 @@ export async function startReading({ command, reader, session, open, home, state
         updateIntent();
     }
     function present() {
-        decorateResults(
-            panel, targets, lexical, plainResults, account() && $('selection').lang, viewTerm,
-            child === undefined ? aligned?.translations : undefined,
-        );
         const target = targets[0], ownerId = account(), rev = revision;
         const row = panel.querySelector('.translation[data-target="' + target + '"]');
+        if (row && useAI() && aligned && child === undefined && selection.sentence &&
+            selection.sentence !== selection.selectedText && aligned.source !== target &&
+            !/\s/u.test(selection.selectedText) && !row.querySelector('.reader-source')) {
+            const source = el('div', selection.sentence, 'reader-source');
+            source.lang = aligned.source;
+            source.dir = 'auto';
+            markSelection(source, selection);
+            if (source.querySelector('mark')) row.append(source);
+        }
+        decorateResults(
+            panel, targets, lexical, plainResults, useAI() && $('selection').lang, viewTerm,
+            child === undefined ? aligned?.translations : undefined,
+        );
         for (const chat of panel.querySelectorAll('.reader-chat'))
-            if (!row?.contains(chat)) chat.remove();
-        if (ownerId && permitted && (aligned?.discussion || plainResults.get(target)?.result?.discussion)) {
+            if (chat.dataset.target !== target || !row) chat.remove();
+        if (useAI() && access.result.readerDiscussion === 'allowed' && permitted && (aligned?.discussion || plainResults.get(target)?.result?.discussion)) {
             attachDiscussion({
-                row, chats, selection, child, ownerId, reader,
+                row, host: panel, chats, selection, child, ownerId, reader,
                 current: () => permitted && account() === ownerId && rev === revision && targets[0] === target,
                 explanation: row?.querySelector('.reading-note')?.textContent,
             });
@@ -303,7 +318,7 @@ export async function startReading({ command, reader, session, open, home, state
                 display({ permitted: true });
             },
             {
-                connected: !!account(),
+                connected: useAI(),
                 updateIntent,
                 cancel: () => {
                     closePaste();
@@ -331,7 +346,7 @@ export async function startReading({ command, reader, session, open, home, state
                 'p',
                 save
                     ? msg('Войдите, чтобы сохранить это значение в личной коллекции. После входа вы сможете выбрать его.')
-                    : msg('Учитываем предложение при переводе. Если у фразы есть пояснение, оно появится под переводом.'),
+                    : msg('С Premium ИИ переводит слово с учётом предложения и объясняет его значение.'),
             ),
             button(msg('Войти в 2000nl'), () => auth(save), 'primary', 'connect-sign-in'),
         );
@@ -354,6 +369,7 @@ export async function startReading({ command, reader, session, open, home, state
         const response = await command(leaving ? 'disconnect2000nl' : 'connect2000nl');
         const status = await command('get2000nlSession');
         Object.assign(session, { user: null, connected: false }, status?.session);
+        await readAccess();
         busy = false;
         pendingSave = !!(save && prev === selection && session.connected);
         display();
@@ -369,7 +385,7 @@ export async function startReading({ command, reader, session, open, home, state
     function options() {
         if (!popup('settings')) return;
         renderPreferences(menu, {
-            favorites, connected: !!account(), state, manageLanguages,
+            favorites, connected: !!account(), state, manageLanguages, close, access, retry: refreshAccess, openBilling,
             changeTheme(value) {
                 state.theme = value;
                 theme();
@@ -499,6 +515,7 @@ export async function startReading({ command, reader, session, open, home, state
         plainResults = view?.plainResults || new Map();
         document.body.dataset.connected = String(!!account());
         const rev = ++revision;
+        document.querySelector('.reader-offer')?.remove();
         permitted = false;
         close();
         toast('');
@@ -536,7 +553,7 @@ export async function startReading({ command, reader, session, open, home, state
         $('selection').textContent = text;
         $('selection').classList.toggle('long', text.length > 55);
         if (busy) return;
-        const scope = accessScope(selection, session);
+        const scope = accessScope(selection, session, useAI());
         const connected = !!session.connected;
         if (connected && !account()) {
             actions.append(el('p', msg('Подключите аккаунт заново.')));
@@ -551,6 +568,7 @@ export async function startReading({ command, reader, session, open, home, state
 
             pendingSave = false;
             renderTranslations();
+            if (!useAI()) panel.after(offer());
             if (clause)
                 $('questions').append(
                     button(
@@ -585,7 +603,6 @@ export async function startReading({ command, reader, session, open, home, state
                 const save = button(msg('Сохранить'), () => signInPage(true), 'primary', 'save-meaning');
                 actions.append(save);
             }
-            actions.append(button(msg('С пояснением'), () => signInPage(false), 'muted', 'explain-selection'));
         };
         if (parentPhrase) {
             controls.append(button(msg('← К фразе'), toPhrase, 'back-phrase', 'back-phrase'));
@@ -617,11 +634,13 @@ export async function startReading({ command, reader, session, open, home, state
         const note = el('div', '', 'reading-info');
         note.hidden = true;
         note.id = 'translation-info';
-        const policy = connected
+        const policy = useAI()
             ? selection.manual
                 ? msg('2000nl получает введённый текст без адреса страницы.')
                 : msg('2000nl ищет статью в словаре и передаёт ИИ выделение и предложение для перевода. Ответ может сохраняться в аккаунте.')
-            : msg('Google получает только текст, который вы переводите.');
+            : connected && !selection.manual
+              ? msg('Google получит выделение, а 2000nl — выделение и предложение для поиска в словаре.')
+              : msg('Google получает только текст, который вы переводите.');
         if (scope && !pendingSave) {
             const auto = button(
                 msg('Автоперевод'),
@@ -673,7 +692,7 @@ export async function startReading({ command, reader, session, open, home, state
         if (connected && !selection.manual && !expanded && (!scope || !informed.has(scope.key))) {
             const notice = el(
                 'small',
-                selection.sentence && selection.sentence !== text
+                !useAI() ? policy : selection.sentence && selection.sentence !== text
                     ? msg('2000nl получит выделение и предложение для перевода с ИИ и поиска в словаре.')
                     : msg('2000nl получит выделение для перевода с ИИ и поиска в словаре.'),
                 'reading-consent',
@@ -773,6 +792,60 @@ export async function startReading({ command, reader, session, open, home, state
         });
     }
     let detected;
+    // Check access without sending text. A different recipient always invalidates
+    // earlier consent, including open subviews and the automatic site grant.
+    async function readAccess() {
+        const ownerId = account();
+        if (!ownerId) return false;
+        const request = ++accessGeneration;
+        const reply = await reader('readerAccess', { ownerId });
+        if (request !== accessGeneration || ownerId !== account()) return false;
+        if (expired(reply)) return false;
+        access = reply;
+        return true;
+    }
+    function offer() {
+        return premiumOffer({ connected: !!account(), access, signIn: () => signInPage(false), retry: refreshAccess });
+    }
+    function resetRecipient() {
+        permitted = false;
+        grants.clear();
+        informed.clear();
+        pastedOver = undefined;
+        resetViews();
+        display();
+    }
+    async function refreshAccess() {
+        if (busy || !account()) return;
+        const previous = access;
+        const wasAI = useAI();
+        if (!(await readAccess())) return;
+        const wasSettings = !menu.hidden && menu.dataset.name === 'settings';
+        const changed = previous.result?.contextTranslation !== access.result?.contextTranslation ||
+            previous.result?.commercialEnabled !== access.result?.commercialEnabled || previous.status !== access.status;
+        if (wasAI !== useAI()) {
+            resetRecipient();
+        } else if (changed && !useAI()) {
+            document.querySelector('.reader-offer')?.replaceWith(offer());
+        } else if (!access.success) {
+            toast(accessProblem(access), true);
+        }
+        if (changed && wasSettings) {
+            close();
+            options();
+        }
+    }
+    function accessDenied(reply) {
+        if (expired(reply)) return true;
+        if (reply.status !== 403 && reply.error !== 'access_unavailable') return false;
+        accessGeneration++;
+        access = reply.error === 'premium_required'
+            ? { success: true, result: { commercialEnabled: true, contextTranslation: 'premium_required' } }
+            : reply;
+        resetRecipient();
+        if (!access.success) toast(accessProblem(reply), true);
+        return true;
+    }
     function expired(reply) {
         if (
             reply.status !== 401 &&
@@ -792,6 +865,7 @@ export async function startReading({ command, reader, session, open, home, state
         document.body.dataset.connected = 'false';
         session.connected = false;
         session.user = null;
+        document.querySelector('.reader-offer')?.remove();
         actions.replaceChildren(button(msg('Войти в 2000nl'), () => signInPage(false), 'soft'));
         return true;
     }
@@ -807,7 +881,7 @@ export async function startReading({ command, reader, session, open, home, state
             details.replaceChildren();
             actions.replaceChildren();
             const reply = await loadAligned({ reader, selection: input, ownerId, targets: missing, current });
-            if (!reply || !current() || expired(reply)) return;
+            if (!reply || !current() || accessDenied(reply)) return;
             if (reply.success && reply.result.translatedText) {
                 plainResults.set(reply.result.target, reply);
                 renderTranslations(true);
@@ -826,7 +900,7 @@ export async function startReading({ command, reader, session, open, home, state
                 if (reply.status !== 429 && !unavailable(reply))
                     panel.append(
                         button(
-                            msg('Обычный перевод'),
+                            msg('Перевод без разбора в 2000nl'),
                             () => {
                                 loadId++;
                                 aligned = child = undefined;
@@ -875,7 +949,7 @@ export async function startReading({ command, reader, session, open, home, state
     function renderTranslations(plain = false) {
         closeFragment();
         if (plain) plainMode = true;
-        if (account() && !plainMode) return alignedView(account());
+        if (useAI() && !plainMode) return alignedView(account());
         if (panel.dataset.revision !== String(revision)) {
             panel.dataset.revision = String(revision);
             if (account()) plainWords(selection);
@@ -888,7 +962,9 @@ export async function startReading({ command, reader, session, open, home, state
         const updateNotes = () => {
             syncNotes(panel, targets, (code) => plainResults.get(code)?.result?.translatorComment);
             present();
-            if (panel.querySelector('.translated') && id) {
+            const chat = panel.querySelector('.reader-chat');
+            if (chat && chat !== panel.lastElementChild) panel.append(chat);
+            if (id && (!useAI() || panel.querySelector('.translated'))) {
                 detected.then((code) => {
                     if (rev === revision && permitted && account() === id)
                         autoLookup(input.selectedText, code);
@@ -896,7 +972,7 @@ export async function startReading({ command, reader, session, open, home, state
             }
         };
         for (const target of targets) {
-            const existing = [...panel.children].find((el) => el.dataset.target === target);
+            const existing = [...panel.children].find((el) => el.matches('.translation') && el.dataset.target === target);
             if (existing) {
                 panel.append(existing);
                 continue;
@@ -904,6 +980,7 @@ export async function startReading({ command, reader, session, open, home, state
             const row = el('section', '', 'translation'),
                 body = el('div');
             row.dataset.target = target;
+            if (!useAI()) row.dataset.provider = 'google';
             row.append(el('span', target.toUpperCase(), 'tag'), body);
             panel.append(row);
             const current = () => rev === revision && row.isConnected && account() === id && permitted;
@@ -912,19 +989,20 @@ export async function startReading({ command, reader, session, open, home, state
                 const languageCode = await detected;
                 if (!current()) return;
 
+                row.dataset.source = languageCode;
                 const reply =
                     plainResults.get(target) ||
                     (await translateForReader({
                         reader,
                         selection: input,
                         languageCode,
-                        ownerId: id,
+                        ownerId: useAI() ? id : null,
                         target,
                         current,
                     }));
                 if (!current() || !reply) return;
                 if (!reply.success || !reply.result?.translatedText) {
-                    if (id && expired(reply)) return;
+                    if (useAI() && accessDenied(reply)) return;
                     body.replaceChildren(
                         el(
                             'p',
@@ -998,9 +1076,14 @@ export async function startReading({ command, reader, session, open, home, state
         display();
         const status = await command('get2000nlSession');
         Object.assign(session, { user: null, connected: false }, status?.session);
+        await readAccess();
         busy = false;
         display();
     });
+    await readAccess();
+    // Returning from billing can activate a tab without focusing the panel.
+    chrome.tabs.onActivated.addListener(refreshAccess);
+    window.addEventListener('focus', refreshAccess);
     summary();
     await observePanelSelections(
         chrome,

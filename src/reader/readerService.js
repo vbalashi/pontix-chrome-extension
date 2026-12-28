@@ -8,6 +8,7 @@ import {
 } from './readerArticles.js';
 import {
     getPanelEntry,
+    getReaderAccess,
     lookupPanelDictionary,
     performPlatformLookup,
     translatePlatformText,
@@ -25,6 +26,7 @@ const fail = (error) => ({ success: false, error });
 const bounded = (s, max) => typeof s === 'string' && s.trim() && s.length <= max;
 const lang = (s) => typeof s === 'string' && /^[a-z]{2,3}$/.test(s);
 const allowed = {
+    readerAccess: ['ownerId'],
     basicTranslation: ['text', 'target'],
     accountTranslation: ['text', 'target', 'context', 'ownerId'],
     readingLookup: ['text', 'context', 'ownerId', 'target'],
@@ -55,6 +57,7 @@ export function validReaderMessage(m, sender, id) {
         return false;
     const fields = ['version', 'action', 'languageCode', ...allowed[m.action]];
     if (Object.keys(m).some((k) => !fields.includes(k))) return false;
+    if (m.action === 'readerAccess') return m.languageCode === undefined && Boolean(bounded(m.ownerId, 128));
     if (m.action === 'readerDiscussion') return validDiscussion(m);
     if (m.action === 'meaningTranslation')
         return Boolean(
@@ -409,6 +412,17 @@ async function readingLookup(params, m) {
 // All windows share this worker. Serialize the read/check/create sequence per account and language.
 const jobs = new Map();
 export async function runReaderCommand(params, m) {
+    if (m.action === 'readerAccess') {
+        const reply = await getReaderAccess({ ...params, expectedUserId: m.ownerId });
+        if (!reply.success) return reply;
+        const { commercialEnabled, contextTranslation, readerDiscussion, aiRepliesRemaining } = reply.result;
+        if (typeof commercialEnabled !== 'boolean' ||
+            !['allowed', 'premium_required'].includes(contextTranslation) ||
+            !['allowed', 'allowance_exhausted'].includes(readerDiscussion) ||
+            !(aiRepliesRemaining === null || (Number.isSafeInteger(aiRepliesRemaining) && aiRepliesRemaining >= 0)) ||
+            (!commercialEnabled && contextTranslation !== 'allowed')) return fail('access_unavailable');
+        return { success: true, result: { commercialEnabled, contextTranslation, readerDiscussion, aiRepliesRemaining } };
+    }
     if (m.action === 'readerDiscussion') return discuss(params, m);
     if (m.action === 'accountPhrase') {
         const reply = await postPlatformQuery(

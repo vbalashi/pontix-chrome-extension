@@ -23,8 +23,8 @@ function problem(reply) {
 }
 
 // Keep only open-session state. Attaching or expanding the composer never sends data.
-export function attachDiscussion({ row, chats, selection, child, ownerId, reader, current, explanation }) {
-    if (!row || row.querySelector('.reader-chat')) return;
+export function attachDiscussion({ row, host = row, chats, selection, child, ownerId, reader, current, explanation }) {
+    if (!row || host.querySelector('.reader-chat')) return;
     const target = row.dataset.target;
     const translation = row.querySelector('.translated')?.textContent?.trim();
     const input = discussionInput(selection, child);
@@ -68,7 +68,8 @@ export function attachDiscussion({ row, chats, selection, child, ownerId, reader
     form.append(field, send);
     box.append(log, error, form);
     root.append(toggle, box);
-    row.append(root);
+    root.dataset.target = target;
+    host.append(root);
     function expand() {
         toggle.setAttribute('aria-expanded', String(state.expanded));
         write(toggle, state.expanded ? msg('Свернуть диалог') : state.turns.length ? msg('Продолжить диалог') : msg('Уточнить у ИИ'));

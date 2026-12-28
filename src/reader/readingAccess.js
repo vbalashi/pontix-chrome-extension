@@ -1,6 +1,6 @@
 // Access is scoped to the open panel, sending account, destination and origin.
 // No site or selected text is persisted. A new selection cannot inherit a one-off click.
-export function accessScope(selection, session) {
+export function accessScope(selection, session, useAI = session.connected) {
     if (selection.manual || selection.explicitExcerpt || !selection.url) return null;
     try {
         const url = new URL(selection.url);
@@ -11,7 +11,7 @@ export function accessScope(selection, session) {
             key: JSON.stringify([
                 url.origin,
                 selection.calibre ? 'calibre' : 'page',
-                session.connected ? 'platform' : 'google',
+                useAI ? 'platform' : 'google',
                 session.connected ? session.user.id : null,
             ]),
         };

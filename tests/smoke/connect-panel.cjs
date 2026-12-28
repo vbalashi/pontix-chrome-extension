@@ -160,7 +160,16 @@ function fixtureServer(dir, reader=false) {
                 }
                 if (query === phrase || query === word) calls.personal++;
                 res.setHeader('access-control-allow-origin', '*');
+                if (calls.googleError) return res.writeHead(503).end();
                 json([[['Personal fixture result', query]]]);
+                return;
+            }
+            if (reader && url.pathname === '/' && url.search === '?destination=billing') {
+                assert.equal(req.method, 'GET');
+                assert.ok(!req.headers.authorization);
+                calls.billing = true;
+                res.setHeader('content-type', 'text/html');
+                res.end('<h1>Billing</h1>');
                 return;
             }
             if (url.pathname === '/connect/authorize') {
@@ -191,6 +200,14 @@ function fixtureServer(dir, reader=false) {
             if (url.pathname === '/favicon.ico') {
                 res.writeHead(204).end();
                 return;
+            }
+            if (reader && url.pathname === '/api/platform/v1/reader-access') {
+                assert.equal(req.method, 'GET');
+                assert.equal(url.search, '');
+                assert.ok(req.headers.authorization === 'Bearer ' + tokens.access_token);
+                if (calls.accessError) return res.writeHead(503).end();
+                return json({ commercialEnabled: true, contextTranslation: calls.free ? 'premium_required' : 'allowed',
+                    readerDiscussion: 'allowed', aiRepliesRemaining: 2 });
             }
             if (access && url.pathname === '/api/platform/v1/entries/' + bankId) {
                 assert.equal(req.method, 'GET');
@@ -469,6 +486,11 @@ function fixtureServer(dir, reader=false) {
                 return json({ message: calls.questions === 1 ? 'Она выступает в воду.' : 'Сравните с мысом.' });
             }
             if (url.pathname === '/api/platform/v1/text-translation') {
+                if (calls.denied) {
+                    calls.denials = (calls.denials || 0) + 1;
+                    res.writeHead(403, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: 'premium_required' }));
+                    return;
+                }
                 if (calls.outage) {
                     calls.failedTranslations = (calls.failedTranslations || 0) + 1;
                     res.writeHead(503, { 'Content-Type': 'text/plain' }).end('Temporarily unavailable');

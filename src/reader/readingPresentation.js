@@ -86,9 +86,16 @@ export function decorateResults(panel, targets, info, plainResults, source, term
     for (const row of panel.querySelectorAll('.translation')) {
         const code = row.dataset.target;
         const tag = row.querySelector('.tag');
+        if (row.dataset.provider === 'google') {
+            row.hidden = targets.length > 1 && same(row.querySelector('.translated')?.textContent, term) &&
+                code === row.dataset.source;
+            write(tag, msg('{0} · {1}', code.toUpperCase(), 'Google'));
+            continue;
+        }
         const translation = row.querySelector('.translated');
         const explain = source === code;
-        const single = targets.length === 1;
+        const single = targets.length === 1 ||
+            (targets.length === 2 && targets[1] === source && !!row.querySelector('.reader-source'));
         const label = explain ? msg('Толкование') : single ? msg('Здесь') : msg('Перевод');
         write(tag, single ? label : msg('{0} · {1}', code.toUpperCase(), label));
         tag.classList.toggle('context-label', single);

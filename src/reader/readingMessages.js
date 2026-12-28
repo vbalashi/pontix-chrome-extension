@@ -1,5 +1,16 @@
 // Interface labels only. Each Russian key has an English and Dutch rendering.
 export const messages = {
+    "Сейчас переводит Google. С Premium ИИ переводит слово с учётом предложения и объясняет его значение.": ["Google translates your selection. With Premium, AI translates the word in context and explains its meaning.", "Google vertaalt je selectie. Met Premium vertaalt AI het woord in de context van de zin en legt de betekenis uit."],
+    "Перевод по контексту и толкование включены.": ["Contextual translation and definitions are on.", "Vertaling in context en uitleg zijn ingeschakeld."],
+    "Перевод без разбора в 2000nl": ["Translate without analysis in 2000nl", "Vertalen zonder analyse in 2000nl"],
+    "Как работает контекст": ["How context works", "Hoe context werkt"],
+    "Не удалось проверить подписку.": ["Could not check your subscription.", "Je abonnement kon niet worden gecontroleerd."],
+    "Проверить ещё раз": ["Check again", "Opnieuw controleren"],
+    "Как подключить Premium": ["How to get Premium", "Hoe krijg ik Premium?"],
+    "Она села на скамейку в парке.": ["She sat down on a bench in the park.", "Ze ging op een bankje in het park zitten."],
+    "ИИ учитывает всё предложение и может точнее перевести слово.": ["AI uses the whole sentence to translate the word more accurately.", "AI gebruikt de hele zin om het woord nauwkeuriger te vertalen."],
+    "С Premium ИИ переводит слово с учётом предложения и объясняет его значение.": ["With Premium, AI translates the word in context and explains its meaning.", "Met Premium vertaalt AI het woord in de context van de zin en legt de betekenis uit."],
+    "Google получит выделение, а 2000nl — выделение и предложение для поиска в словаре.": ["Google receives your selection. 2000nl receives the selection and sentence for dictionary lookup.", "Google ontvangt de selectie. 2000nl ontvangt de selectie en de zin om in het woordenboek te zoeken."],
     "Язык не определён": ["Language unknown", "Taal onbekend"],
     "Язык оригинала · {0}": ["Source language · {0}", "Brontaal · {0}"],
     "{0} · {1}": ["{0} · {1}", "{0} · {1}"],

@@ -163,6 +163,42 @@ const params = {
 };
 const run = (m) => runReaderCommand(params, m);
 switch (scenario) {
+    case 'reader-access': {
+        const input = { version: 1, action: 'readerAccess', ownerId };
+        assert.ok(isValid(input));
+        for (const patch of [{ ownerId: '' }, { languageCode: 'ru' }, { text: 'test' }, { url: 'https://example.test' }])
+            assert.ok(!isValid({ ...input, ...patch }));
+        assert.ok(!isValid(input, { ...panel, url: 'https://example.test/' }));
+        let calls = 0;
+        const request = (payload, status, message = input) => runReaderCommand({
+            ...params,
+            fetchImpl: async (url, init) => {
+                calls++;
+                assert.equal(url, 'https://app.2000nl.app/api/platform/v1/reader-access');
+                assert.equal(init.method, 'GET');
+                assert.equal(init.cache, 'no-store');
+                assert.equal(init.redirect, 'error');
+                assert.equal(init.headers.Authorization, 'Bearer ' + session.access_token);
+                assert.equal(init.body, undefined);
+                return response(payload, status);
+            },
+        }, message);
+        const free = { commercialEnabled: true, contextTranslation: 'premium_required',
+            readerDiscussion: 'allowance_exhausted', aiRepliesRemaining: 0 };
+        assert.ok(!(await request(free, 200, { ...input, ownerId: randomUUID() })).success);
+        assert.equal(calls, 0);
+        for (const data of [free, { ...free, contextTranslation: 'allowed', readerDiscussion: 'allowed', aiRepliesRemaining: 2 },
+            { commercialEnabled: false, contextTranslation: 'allowed', readerDiscussion: 'allowed', aiRepliesRemaining: null }]) {
+            assert.deepEqual(await request({ ...data, extra: true }), { success: true, result: data });
+        }
+        for (const data of [{}, { ...free, commercialEnabled: false }, { ...free, contextTranslation: 'other' },
+            { ...free, aiRepliesRemaining: -1 }, { ...free, readerDiscussion: true }])
+            assert.deepEqual(await request(data), { success: false, error: 'access_unavailable' });
+        for (const status of [401, 403, 429, 503])
+            assert.deepEqual(await request({ error: 'access_unavailable' }, status),
+                { success: false, status, error: 'access_unavailable' });
+        break;
+    }
     case 'discussion': {
         const fixture = { version: 1, action: 'readerDiscussion', ownerId, text: 'het',
             context: 'het en het', start: 7, target: 'ru', question: 'Зачем?', explanation: '',
@@ -955,6 +991,7 @@ switch (scenario) {
             assert.equal(scope(patch), undefined);
         const account = { connected: true, user: { id: ownerId } };
         assert.notEqual(scope(), scope({}, account));
+        assert.notEqual(accessScope(selection, account, false).key, scope({}, account));
         assert.notEqual(scope({}, account), scope({}, { connected: true, user: { id: randomUUID() } }));
         const detector = async (text) => ({
             isReliable: true,

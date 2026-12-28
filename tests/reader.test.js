@@ -73,6 +73,7 @@ test('Reader is independent of the legacy build, with the registered Chrome iden
 test.each([
     'sender',
     'discussion',
+    'reader-access',
     'provider',
     'phrase',
     'senses',

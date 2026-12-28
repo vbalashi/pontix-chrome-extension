@@ -178,3 +178,18 @@ assert.equal(ru.querySelector('.tag').textContent, 'RU · Vertaling');
 assert.equal(nl.querySelector('.tag').textContent, 'NL · Betekenis');
 assert.equal(ru.querySelector('.translated').textContent, invite);
 setLocale('ru');
+
+const sentenceLine = document.createElement('div');
+sentenceLine.className = 'reader-source';
+ru.append(sentenceLine);
+decorateResults(host, ['ru', 'nl'], {}, new Map(), 'nl', 'bank');
+assert.equal(ru.querySelector('.tag').textContent, 'Здесь');
+assert.equal(nl.querySelector('.tag').textContent, 'NL · Толкование');
+for (const row of [ru, nl]) {
+    row.dataset.provider = 'google';
+    row.dataset.source = 'nl';
+}
+nl.querySelector('.translated').textContent = 'bank';
+decorateResults(host, ['ru', 'nl'], {}, new Map(), false, 'bank');
+assert.equal(ru.querySelector('.tag').textContent, 'RU · Google');
+assert.ok(nl.hidden && !ru.hidden);
