@@ -866,6 +866,25 @@ async function run() {
                 await panel.evaluate("document.querySelector('.sense-option .sense-name').textContent.includes('обязанным')"),
             );
             await shot('contextual-verb-all');
+            assert.ok(await panel.evaluate(`(() => {
+                const last = document.querySelectorAll('.sense-option')[1];
+                const top = last.getBoundingClientRect().top;
+                last.click();
+                const opened = document.querySelector('.sense-article');
+                const label = opened.querySelector('.sense-brand');
+                const animated = opened.parentElement.getAnimations().length > 0;
+                return Math.abs(opened.getBoundingClientRect().top - top) < 1 &&
+                    label?.textContent === '2000nl' && animated !== matchMedia('(prefers-reduced-motion: reduce)').matches;
+            })()`));
+            await until('expansion completes', () => panel.evaluate(
+                "document.querySelector('.sense-article').parentElement.getAnimations().length === 0",
+            ));
+            await until('action revealed without scrolling manually', () =>
+                panel.evaluate(`document.querySelector('.sense-add').getBoundingClientRect().bottom <=
+                    document.querySelector('main').getBoundingClientRect().bottom + 1`),
+            );
+            await clickSelector('.sense-more');
+            await waitFor('.sense-option');
             await select('koffi');
             await click('run');
             await waitFor('.sense-single .sense-saved');
@@ -923,6 +942,37 @@ async function run() {
             await click('sentence-toggle');
             await waitFor('#expand-clause');
             assert.equal(fixture.calls.translate, 15);
+            // The sentence detector abstains although the selected phrase was recognized.
+            await panel.evaluate(`(() => {
+                window.detectBefore = chrome.i18n.detectLanguage;
+                chrome.i18n.detectLanguage = async text => text === 'forensisch onderzoek verricht'
+                    ? {isReliable:true, languages:[{language:'nl',percentage:99}]}
+                    : {isReliable:false, languages:[{language:'und',percentage:20}]};
+            })()`);
+            await select('forensisch onderzoek verricht');
+            await click('run');
+            await waitFor('.sense-original');
+            assert.ok(await panel.evaluate(`
+                document.querySelector('.sense-lemma').textContent === 'forensisch onderzoek verrichten' &&
+                document.querySelector('.reading-note em').textContent === 'verricht' &&
+                document.querySelector('.reading-note strong').textContent === '«провели»' &&
+                getComputedStyle(document.querySelector('.tag')).verticalAlign === 'baseline' &&
+                getComputedStyle(document.querySelector('.tag')).fontStyle === 'italic'`));
+            await shot('research-phrase');
+            await click('sentence-toggle');
+            await waitFor('#selection mark');
+            await waitFor('.reading-note');
+            assert.ok(await panel.evaluate(`
+                document.querySelector('#selection').lang === 'nl' &&
+                document.querySelector('.source-language').textContent === 'Нидерландский' &&
+                document.querySelector('.reading-note em').textContent === 'uitvoerig'`));
+            await shot('research-sentence');
+            await click('sentence-toggle');
+            await waitFor('.sense-original');
+            await clickSelector('.sense-original');
+            await waitFor('.sense-prepare');
+            assert.ok(!(await visible('.sense-lemma')));
+            await panel.evaluate('chrome.i18n.detectLanguage = window.detectBefore;true');
             assert.equal(fixture.collections.added, totalSaved);
             console.log(
                 'PASS contextual verb, spelling, explicit scope changes, exact highlight, cached return',

@@ -19,7 +19,7 @@ export function syncNotes(host, targets, getNote) {
         (old?.closest('details') || old)?.remove();
         const note = el('p', '', 'muted reading-note');
         note.dataset.original = notes[index];
-        putEmphasis(note, notes[index]);
+        putEmphasis(note, notes[index], target);
         note.lang = target;
         note.dir = 'auto';
         const body = block.lastElementChild;

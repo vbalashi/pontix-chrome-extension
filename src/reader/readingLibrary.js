@@ -6,7 +6,7 @@ const distinctLemma = (item, selection) =>
     item.headword.normalize('NFC').toLowerCase() !== selection.selectedText.normalize('NFC').toLowerCase();
 const capitalize = (text) => text.replace(/^\p{Ll}/u, (first) => first.toUpperCase());
 const senses = (n) => n + (n === 1 ? ' значение' : n < 5 ? ' значения' : ' значений');
-const common = (rows, key) => (rows.every((r) => r[key] === rows[0][key]) ? rows[0][key] : '');
+const common = (rows, key) => (rows.length && rows.every((r) => r[key] === rows[0][key]) ? rows[0][key] : '');
 const needsTranslation = (item, target) =>
     item.entryId &&
     item.requestedTranslation !== target &&
@@ -169,7 +169,7 @@ function option(item, target, caption, choose, mixed, showLemma, repeatedLabel) 
     );
     const detail = item.definition && name !== item.definition ? item.definition : item.example;
     if (detail && detail !== name) body.append(localized('span', detail, 'sense-summary', item.languageCode));
-    if (item.already) body.append(el('span', '✓ Уже в словаре', 'sense-already'));
+    if (item.already) body.append(el('span', '✓ Уже сохранено', 'sense-already'));
     const arrow = el('span', '›', 'sense-arrow');
     arrow.setAttribute('aria-hidden', 'true');
     control.append(body, arrow);
@@ -217,7 +217,7 @@ function saveAction(options, item, draft) {
             item.entryId = reply.result.entryId || item.entryId;
             draft = null;
             const badge = card.querySelector('.sense-draft');
-            if (badge) badge.textContent = 'Значение';
+            if (badge) badge.textContent = /\s/u.test(headword) ? 'Выражение' : 'Значение';
             showAction();
             if (reply.result.recentFailed) status.textContent = 'Сохранено, но дата добавления недоступна.';
             onSaved?.({ ...reply.result, languageCode, headword, entryId: item.entryId, item: { ...item } });
@@ -228,7 +228,7 @@ function saveAction(options, item, draft) {
             item.entryId = reply.entryId;
             draft = null;
             const badge = card.querySelector('.sense-draft');
-            if (badge) badge.textContent = 'Значение';
+            if (badge) badge.textContent = /\s/u.test(headword) ? 'Выражение' : 'Значение';
             status.textContent = 'Статья создана. Осталось добавить её в сохранённое.';
             control.textContent = 'Завершить добавление';
             return;
@@ -267,9 +267,16 @@ function saveAction(options, item, draft) {
     function showAction() {
         control.className = item.already ? 'sense-action sense-saved' : 'sense-action sense-add';
         if (item.already) {
-            control.replaceChildren(el('span', '✓', 'sense-tick'), 'В словаре 2000nl', el('span', '›'));
-            control.setAttribute('aria-label', 'В словаре 2000nl. Открыть запись');
-        } else control.textContent = 'Добавить в словарь 2000nl';
+            control.replaceChildren(el('span', '✓', 'sense-tick'), 'Сохранено в 2000nl', el('span', '›'));
+            control.setAttribute('aria-label', 'Сохранено в 2000nl. Открыть запись');
+            control.title = 'Открыть сохранённое значение';
+        } else {
+            const verb = draft ? 'Создать статью в' : 'Сохранить в';
+            control.replaceChildren(verb + ' ', el('span', '2000nl', 'sense-brand'));
+            control.title = draft
+                ? 'Создать статью и сохранить её в личной коллекции'
+                : 'Сохранить это значение в личной коллекции без начала обучения';
+        }
     }
     showAction();
     slot.append(control, status);
@@ -301,18 +308,14 @@ function offerDraft(options, headword, context) {
         box.append(source);
         return;
     }
+    if (options.dictionaryForm) {
+        box.replaceChildren(
+            el('div', 'Возможная форма для словаря', 'sense-caption'),
+            localized('div', headword, 'sense-lemma', languageCode),
+        );
+    }
     const input = (multi ? 'фразу' : 'слово') + (context !== headword ? ' и предложение' : '');
-    box.append(
-        el(
-            'div',
-            '2000nl передаст ИИ ' +
-                input +
-                (target === languageCode
-                    ? ' для подготовки толкования и примера.'
-                    : ' для подготовки толкования, примера и их перевода.'),
-            'sense-notice',
-        ),
-    );
+    box.append(el('div', 'ИИ в 2000nl получит ' + input + '.', 'sense-notice'));
     async function prepare() {
         if (!current()) return;
         loading(host, 'Готовим статью…');
@@ -343,8 +346,8 @@ function offerDraft(options, headword, context) {
             host,
             item,
             target,
-            showLemma: distinctLemma(item, selection),
-            heading: 'Черновик ИИ',
+            showLemma: !host.closest('.fragment-pop') || distinctLemma(item, selection),
+            heading: 'Новая статья',
             action: saveAction(options, item, draft),
         });
         card.querySelector('.sense-caption').classList.add('sense-draft');
@@ -353,6 +356,13 @@ function offerDraft(options, headword, context) {
         action?.scrollIntoView({ block: 'nearest' });
     }
     box.append(button('Подготовить статью', prepare, 'sense-action sense-prepare'));
+    if (options.dictionaryForm) {
+        box.append(
+            button('Оставить как в тексте', () => {
+                if (current()) chooseMeaning({ ...options, dictionaryForm: undefined, exactOnly: true });
+            }, 'sense-link sense-original'),
+        );
+    }
 }
 
 // A matching translation string does not identify a sense. An exact example
@@ -376,6 +386,59 @@ function contextMatch(rows, { confirmedEntryId, selection, languageCode }) {
             !item.suggestedForm && item.languageCode === languageCode && normalize(item.example) === context,
     );
     if (matched.length === 1) return matched[0];
+}
+
+// Animate the measured rows, including the one closing above the new choice.
+// Keep the clicked row in view without scrolling the whole article into place.
+function revealChoice(host, before, index, opening) {
+    const rows = [...host.querySelectorAll('.sense-row')];
+    const row = rows[index];
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const scroller = host.closest('.fragment-pop, main');
+    const changed = rows.map((node) => [
+        node,
+        before.get(node.dataset.entry),
+        node.getBoundingClientRect().height,
+    ]);
+    if (!reduce) {
+        for (const [node, from, to] of changed) {
+            if (from === to) continue;
+            const motion = { duration: 180, easing: 'cubic-bezier(.2,.7,.25,1)' };
+            node.animate(
+                [{ height: (from || 0) + 'px', overflow: 'clip' }, { height: to + 'px', overflow: 'clip' }],
+                motion,
+            );
+            node.firstElementChild.animate([{ opacity: 0.65 }, { opacity: 1 }], motion);
+        }
+    }
+    host.style.removeProperty('min-height');
+    const control = row.querySelector(opening ? '.sense-more' : '.sense-option');
+    control?.focus({ preventScroll: true });
+    if (!scroller || !control) return;
+    const bounds = scroller.getBoundingClientRect();
+    const rect = row.getBoundingClientRect();
+    const shift = changed.slice(0, index).reduce((sum, [, from, to]) => sum + to - (from || 0), 0);
+    const top = rect.top + (reduce ? 0 : shift);
+    const preview = Math.min(changed[index][2], bounds.height - 16);
+    const delta = Math.min(0, top - bounds.top - 8) || Math.max(0, top + preview - bounds.bottom + 8);
+    if (!delta) return;
+    if (reduce) {
+        scroller.scrollTop += delta;
+        return;
+    }
+    // A native smooth scroll requested up front is clamped to the old list
+    // height. Follow the actual expansion instead. Stop on manual scrolling.
+    const start = scroller.scrollTop;
+    let previous = start;
+    const animation = row.getAnimations()[0];
+    function follow() {
+        if (!row.isConnected || Math.abs(scroller.scrollTop - previous) > 1) return;
+        const progress = animation?.effect.getComputedTiming().progress ?? 1;
+        scroller.scrollTop = start + delta * progress;
+        previous = scroller.scrollTop;
+        if (progress < 1) requestAnimationFrame(follow);
+    }
+    requestAnimationFrame(follow);
 }
 
 function showChoices(options, rows) {
@@ -411,15 +474,23 @@ function showChoices(options, rows) {
         for (const [index, item] of rows.entries()) {
             if (!list && active !== item) continue;
             const part = el('div', '', 'sense-row');
+            part.dataset.entry = item.entryId;
             container.append(part);
             function expand(next) {
                 if (!current() || !part.isConnected) return;
+                // A forced layout between removing and animating the last row
+                // would otherwise clamp scrollTop to the smaller document.
+                host.style.minHeight = host.getBoundingClientRect().height + 'px';
+                const before = new Map(
+                    [...container.querySelectorAll('.sense-row')].map((node) => [
+                        node.dataset.entry,
+                        node.getBoundingClientRect().height,
+                    ]),
+                );
                 active = next;
                 list = true;
                 draw();
-                const row = host.querySelectorAll('.sense-row')[index];
-                row.querySelector(next ? '.sense-more' : '.sense-option')?.focus({ preventScroll: true });
-                row.scrollIntoView({ block: 'nearest' });
+                revealChoice(host, before, index, !!next);
             }
             if (item !== active) {
                 part.append(
@@ -447,7 +518,7 @@ function showChoices(options, rows) {
             const more =
                 rows.length > 1
                     ? button(
-                          list ? 'Свернуть ↑' : 'Ещё ' + senses(rows.length - 1) + ' ⌄',
+                          list ? 'Свернуть  ⌃' : 'Ещё ' + senses(rows.length - 1) + ' ⌄',
                           () => expand(null),
                           'sense-link sense-more',
                       )
@@ -469,9 +540,35 @@ function showChoices(options, rows) {
     draw();
 }
 
+// Only a dictionary-confirmed inflection may suggest changing the final verb.
+// The ending narrows requests. It never supplies the lemma or identifies a sense.
+async function phraseHeadword(options, text, context) {
+    const { ownerId, languageCode, target, reader, selection, onInfo } = options;
+    if (languageCode !== 'nl' || selection.manual || !onInfo || options.exactOnly || options.dictionaryForm)
+        return null;
+    const match = /^((?:[\p{L}\p{M}'’-]+\s+){1,5})([\p{L}\p{M}]{3,}[dt])$/iu.exec(text);
+    if (!match) return null;
+    const reply = await reader('readingLookup', { ownerId, languageCode, target, text: match[2], context });
+    const items = reply?.result?.items;
+    if (!reply?.success || !Array.isArray(items) || reply.result.incomplete) return false;
+    const words = items.filter((i) => ['exact', 'inflection'].includes(i.matchRelation));
+    const lemma = common(words, 'headword');
+    if (
+        !words.some((i) => i.matchRelation === 'inflection') ||
+        !words.every((i) => i.languageCode === 'nl' && /^(verb|werkwoord|ww\.?|v\.?)$/iu.test(i.partOfSpeech)) ||
+        !lemma ||
+        !/^[\p{L}\p{M}-]+en$/iu.test(lemma) ||
+        lemma === match[2]
+    )
+        return null;
+    const proposed = match[1] + lemma;
+    return proposed.length <= 300 ? proposed : null;
+}
+
 export async function chooseMeaning(options) {
     const { selection, ownerId, languageCode, target, reader, host, current } = options;
-    const text = selection.selectedText.replace(/^[\s«“”"‘’(]+|[\s»“”"‘’).,;:!?]+$/gu, '');
+    const text =
+        options.dictionaryForm || selection.selectedText.replace(/^[\s«“”"‘’(]+|[\s»“”"‘’).,;:!?]+$/gu, '');
     if (!current()) return;
     if (!text) {
         host.replaceChildren();
@@ -489,9 +586,16 @@ export async function chooseMeaning(options) {
     const unique = new Map(matches.filter((item) => item.canCollect).map((item) => [item.entryId, item]));
     if (!unique.size) {
         if (matches.length || reply.result.incomplete) return failed();
+        const dictionaryForm = await phraseHeadword(options, text, context);
+        if (!current()) return;
+        if (dictionaryForm === false) return failed();
+        if (dictionaryForm) return chooseMeaning({ ...options, dictionaryForm });
         return offerDraft(options, text, context);
     }
     const rows = [...unique.values()];
+    if (options.dictionaryForm) {
+        for (const item of rows) item.suggestedForm = true;
+    }
     await Promise.all(
         rows.filter((item) => needsTranslation(item, target)).map((item) => localize(options, item, true)),
     );

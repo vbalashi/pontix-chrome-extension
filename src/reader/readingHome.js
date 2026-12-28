@@ -403,7 +403,10 @@ export async function startReading({ command, reader, session, open, home, state
     function changeScope() {
         // Keep only these two views until the page selection or account changes.
         const previous = snapshot();
-        const next = alternate || { selection: sentenceSelection(selection), permitted: true };
+        const next = alternate || {
+            selection: sentenceSelection(selection, aligned?.source || $('selection').lang),
+            permitted: true,
+        };
         alternate = previous;
         expanded = !expanded;
         selection = next.selection;

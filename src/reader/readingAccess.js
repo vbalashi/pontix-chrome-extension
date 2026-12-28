@@ -20,7 +20,7 @@ export function accessScope(selection, session) {
     }
 }
 
-export async function selectionLanguage({ selectedText, sentence, sourceBinding }, detect) {
+export async function selectionLanguage({ selectedText, sentence, sourceBinding, sentenceHint }, detect) {
     const hint = sourceBinding?.source?.languageCode?.toLowerCase().split('-')[0];
     const identify = async (text) => {
         if (!text) return null;
@@ -41,6 +41,10 @@ export async function selectionLanguage({ selectedText, sentence, sourceBinding 
         return context.code;
     if (part?.reliable) return part.code;
     if (context && selectedText.length <= 5) return context.code;
+    // Only the larger view of the same selection may inherit an uncertain
+    // detection. Never apply a document-wide language to the next selection.
+    if (selectedText === sentence && /^[a-z]{2,3}$/.test(sentenceHint) && sentenceHint !== 'und')
+        return sentenceHint;
     return 'auto';
 }
 
@@ -98,11 +102,18 @@ async function poll(reader, action, args, current) {
 }
 
 // A sentence is a new, explicit translation scope, never a new page selection.
-export function sentenceSelection(selection) {
+export function sentenceSelection(selection, sentenceHint) {
     const text = selection.sentence?.trim();
     if (!text || text.length > 2000 || !text.includes(selection.selectedText)) return null;
     const words = (value) => value.match(/[\p{L}\p{M}\p{N}]+(?:['’\-][\p{L}\p{M}\p{N}]+)*/gu) || [];
     const count = words(text).length;
     if (count <= words(selection.selectedText).length) return null;
-    return { ...selection, selectedText: text, sentence: text, plainOnly: count > 25 };
+    return {
+        ...selection,
+        languageCode: undefined,
+        sentenceHint: sentenceHint || selection.languageCode,
+        selectedText: text,
+        sentence: text,
+        plainOnly: count > 25,
+    };
 }

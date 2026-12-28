@@ -437,7 +437,7 @@
         sans-serif;
     letter-spacing: 1px;
     display: inline-block;
-    vertical-align: 3px;
+    vertical-align: baseline;
     margin-right: 10px;
     padding: 0;
 }
@@ -456,9 +456,24 @@
     color: var(--fg);
     font-weight: 550;
 }
-.source-code {
-    font-size: 11px;
-    letter-spacing: 0.04em;
+.source-form {
+    display: block;
+    margin-top: 2px;
+}
+.reading-home .translation .tag.context-label,
+.reading-home .usual span,
+.reading-home .literal span {
+    display: inline;
+    font: italic 400 15px/1.35 Spectral, Georgia, serif;
+    text-transform: none;
+    letter-spacing: normal;
+    color: var(--muted);
+    margin-right: 8px;
+    vertical-align: baseline;
+}
+.reading-home .reading-note .note-source {
+    font: italic 400 16px/1.25 Spectral, Georgia, serif;
+    color: var(--fg);
 }
 .reading-home .translation .reading-note {
     font:
@@ -471,21 +486,11 @@
 .reading-home .literal {
     display: block;
     font:
-        500 14px/1.45 Inter,
+        400 14px/1.45 Inter,
         system-ui,
         sans-serif;
     margin-top: 7px;
     color: var(--fg);
-}
-.reading-home .literal {
-    margin-top: 10px;
-    font-weight: 400;
-}
-.reading-home .usual span,
-.reading-home .literal span {
-    margin-right: 7px;
-    color: var(--muted);
-    font-weight: 400;
 }
 .reading-home #questions:not(:empty) {
     border: 0;

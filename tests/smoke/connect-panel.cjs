@@ -17,7 +17,8 @@ const phrase = 'een nieuw boek';
 const sentence = 'Zij leest een nieuw boek.';
 const brokerSentence = 'Dat zyn ook makelaars in koffi, doch hun adres behoeft ge niet te weten.';
 const nameSentence = 'Als ik u zeg hoe ik heet — Batavus—dan houd ik u voor een leugenaar.';
-const passage = [brokerSentence, nameSentence].join(' ');
+const research = 'Er was uitvoerig forensisch onderzoek verricht.';
+const passage = [brokerSentence, nameSentence, research].join(' ');
 const longSentence = 'De lezer heeft vandaag in de bibliotheek een heel interessant verhaal gevonden en hij wil het graag nog een keer lezen als hij er morgen weer is.';
 const definition = 'Een verzameling bladzijden.';
 const translation = 'a new book';
@@ -58,12 +59,15 @@ function fixtureServer(dir, reader=false) {
     const access = reader && process.env.READER_ACCESS_SMOKE;
     const expression = 'iemand voor … houden';
     const words = [
+        { id: randomUUID(), headword: 'verrichten', partOfSpeech: 'verb', label: 'проводить', definition: 'Iets doen.', description: 'Выполнять действие.' },
         { id: randomUUID(), headword: expression, partOfSpeech: 'verb phrase', label: 'считать кого-либо кем-либо', definition: 'Denken dat iemand iets of iemand is.', example: 'Ik hield hem voor een arts.', description: 'Считать человека кем-либо или приписывать ему качество.', exampleTranslation: 'Я принял его за врача.' },
         { id: randomUUID(), headword: 'behoeven', partOfSpeech: 'verb', label: 'нуждаться в чём-либо', definition: 'Iets moeten doen.', example: brokerSentence, description: 'Быть обязанным что-то сделать.', exampleTranslation: 'Это тоже торговцы кофе, но их адрес вам знать незачем.' },
         { id: randomUUID(), headword: 'behoeven', partOfSpeech: 'verb', label: 'нуждаться в чём-либо', definition: 'Iets nodig hebben.', example: 'Dit behoeft uitleg.', description: 'Нуждаться в чём-либо.', exampleTranslation: 'Это требует объяснения.' },
         { id: randomUUID(), headword: 'koffie', partOfSpeech: 'noun', label: 'кофе', definition: 'Een drank van gebrande bonen.', example: 'Zij drinkt koffie.', description: 'Напиток из обжаренных зёрен.', exampleTranslation: 'Она пьёт кофе.' },
     ];
     const projections = {
+        'forensisch onderzoek verricht': ['провели криминалистическое исследование', 'Здесь **verricht** означает «провели».'],
+        [research]: ['Было проведено тщательное криминалистическое исследование.', 'Слово uitvoerig означает «тщательное».'],
         behoeft: ['нужно', 'В сочетании «behoeft ge niet te weten» отрицание даёт **niet**.'],
         koffi: ['кофе', 'Старое написание слова «koffie».'],
         'Batavus—dan houd': ['Батавюс — тогда я считаю…', 'Здесь **Batavus** — имя.'],
@@ -274,7 +278,7 @@ function fixtureServer(dir, reader=false) {
                     assert.ok(!body.source && !body.sourceContext && !body.url);
                     return json({ items: [bankItem()] });
                 }
-                if (access && (Object.hasOwn(projections, body.query) || ['behoeven', 'koffie', expression].includes(body.query.toLowerCase()))) {
+                if (access && (Object.hasOwn(projections, body.query) || ['behoeven', 'koffie', 'verricht', 'verrichten', 'forensisch onderzoek verrichten', expression].includes(body.query.toLowerCase()))) {
                     if (body.query.toLowerCase() === expression) {
                         assert.equal(body.languageCode, 'nl');
                         assert.equal(body.contextText, nameSentence);
@@ -282,8 +286,8 @@ function fixtureServer(dir, reader=false) {
                     }
                     assert.ok(body.languageCode === 'nl' || !body.languageCode);
                     assert.ok(body.includeTranslations);
-                    const inflected = body.query === 'behoeft';
-                    const lemma = inflected ? 'behoeven' : body.query.toLowerCase();
+                    const inflected = ['verricht', 'behoeft'].includes(body.query);
+                    const lemma = body.query === 'verricht' ? 'verrichten' : inflected ? 'behoeven' : body.query.toLowerCase();
                     return json({ items: words.filter(w => w.headword === lemma).map(w => ({
                         entry: {
                             id: w.id, languageCode: 'nl', headword: w.headword, partOfSpeech: w.partOfSpeech,
@@ -457,7 +461,7 @@ function fixtureServer(dir, reader=false) {
                     if (Object.hasOwn(projections, body.text)) {
                         const [translatedText, translatorComment] = projections[body.text];
                         assert.equal(body.targetLanguageCode, 'ru');
-                        assert.ok([brokerSentence, nameSentence].includes(body.contextText));
+                        assert.ok([brokerSentence, nameSentence, research].includes(body.contextText));
                         if (body.format) assert.equal(body.contextText.slice(body.start, body.start + body.text.length), body.text);
                         return json({ status: 'ready', translatedText, translatorComment, targetLanguageCode: 'ru',
                             translationPolicyVersion: 'platform-text-translation-v3',

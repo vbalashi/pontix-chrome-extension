@@ -40,9 +40,31 @@ assert.equal(host.querySelectorAll('button').length, 1);
 host.querySelector('button').click();
 assert.equal(requested, 'iemand voor … houden');
 paintSource(host, 'nl', { lemma: 'koffie', suggestedForm: true }, 'koffi');
-assert.ok(host.textContent.startsWith('Возможная форма'));
+assert.ok(host.textContent.includes('Возможная форма'));
 paintSource(host, 'nl', { lemma: 'behoeven', partOfSpeech: 'verb' }, 'behoeft');
-assert.ok(host.textContent.startsWith('Инфинитив'));
+assert.ok(host.textContent.startsWith('Нидерландский · глагол'));
+assert.equal(host.querySelector('.source-form').textContent, 'Инфинитив behoeven');
+paintSource(host, 'nl', { lemma: 'verwerken', partOfSpeech: 'werkwoord' }, 'verwerken');
+assert.equal(host.textContent, 'Нидерландский · глагол');
+paintSource(host, 'nl', { lemma: 'gepleegd', partOfSpeech: 'unknown' }, 'gepleegd');
+assert.equal(host.textContent, 'Нидерландский');
+putEmphasis(note, 'В контексте verwerkt zijn dood означает «пережить его смерть».', 'ru');
+assert.equal(note.querySelector('em').textContent, 'verwerkt zijn dood');
+assert.equal(note.querySelector('strong').textContent, '«пережить его смерть»');
+putEmphasis(note, 'Здесь **gepleegd** означает «совершил».', 'ru');
+assert.equal(note.querySelector('em').textContent, 'gepleegd');
+putEmphasis(note, 'In this context **book** is a noun.', 'en');
+assert.equal(note.querySelector('em'), null);
+const { selectionLanguage, sentenceSelection } = await import(
+    pathToFileURL(path.resolve(process.argv[2], 'html/readingAccess.js'))
+);
+const original = { selectedText: 'forensisch onderzoek verricht', sentence: 'Er was uitvoerig forensisch onderzoek verricht.' };
+const full = sentenceSelection(original, 'nl');
+const uncertain = async () => ({ isReliable: false, languages: [{ language: 'und', percentage: 10 }] });
+assert.equal(await selectionLanguage(full, uncertain), 'nl');
+assert.equal(await selectionLanguage(original, uncertain), 'auto');
+assert.equal(await selectionLanguage(full, async () => ({ isReliable: true, languages: [{ language:'de', percentage: 98 }] })), 'de');
+assert.equal(await selectionLanguage(sentenceSelection(original, 'auto'), uncertain), 'auto');
 host.innerHTML =
     '<section class="translation" data-target="ru"><span class="tag"></span><div><div class="translated">нужно</div></div></section>';
 const literal = new Map([['ru', { result: { literalTranslatedText: 'требуется' } }]]);
@@ -53,3 +75,43 @@ assert.equal(host.querySelector('.literal bdi').textContent, 'требуется
 decorateResults(host, ['ru', 'en'], { usual: 'нужно' }, new Map());
 assert.equal(host.querySelector('.tag').textContent, 'RU');
 assert.ok(!host.querySelector('.usual,.literal'));
+
+const { chooseMeaning } = await import(pathToFileURL(path.resolve(process.argv[2], 'html/readingLibrary.js')));
+const queries = [];
+let mode = 'verified';
+const form = 'forensisch onderzoek verrichten';
+const word = { languageCode: 'nl', headword: 'verrichten', partOfSpeech: 'verb', matchRelation: 'inflection' };
+const options = {
+    host, current: () => true, languageCode: 'nl', target: 'ru', onInfo: () => {},
+    selection: { ...original, sourceBinding: {} },
+    reader: async (action, args) => {
+        queries.push(args.text);
+        assert.equal(action, 'readingLookup');
+        assert.equal(args.context, original.sentence);
+        if (args.text === 'verricht') {
+            if (mode === 'offline') return { success: false };
+            if (mode === 'ambiguous') return { success: true, result: { items: [word, { ...word, partOfSpeech: 'noun' }] } };
+            return { success: true, result: { items: [word] } };
+        }
+        if (args.text === form && mode === 'exists') return { success: true, result: { items: [
+            { ...word, headword: form, matchRelation: 'exact', canCollect: true, entryId: 'record', label: 'проводить' },
+        ] } };
+        return { success: true, result: { items: [] } };
+    },
+};
+await chooseMeaning(options);
+assert.deepEqual(queries, [original.selectedText, 'verricht', form]);
+assert.equal(host.querySelector('.sense-lemma').textContent, form);
+assert.ok(host.querySelector('.sense-original'));
+mode = 'exists';
+await chooseMeaning(options);
+assert.ok(host.querySelector('.sense-add') && !host.querySelector('.sense-prepare'));
+mode = 'ambiguous';
+await chooseMeaning(options);
+assert.ok(!host.querySelector('.sense-lemma'));
+mode = 'offline';
+await chooseMeaning(options);
+assert.ok(host.querySelector('.sense-retry') && !host.querySelector('.sense-prepare'));
+queries.length = 0;
+await chooseMeaning({ ...options, selection: { ...options.selection, manual: true } });
+assert.deepEqual(queries, [original.selectedText]);

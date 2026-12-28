@@ -43,20 +43,29 @@
     margin-bottom: 6px;
 }
 .sense-caption {
-    text-transform: uppercase;
     font:
-        600 10.5px/1.4 Inter,
+        400 13px/1.4 Inter,
         system-ui,
         sans-serif;
-    letter-spacing: 0.8px;
     color: var(--muted);
 }
 .sense-list > .sense-header {
     flex-wrap: wrap;
 }
-.sense-list > .sense-header > .sense-caption {
-    font-size: 11px;
-    letter-spacing: 1.35px;
+.sense-list,
+.sense-single {
+    overflow-anchor: none;
+}
+.sense-brand {
+    color: var(--muted);
+    font-weight: 500;
+}
+.sense-row > .sense-article {
+    padding: 12px;
+}
+.sense-header .sense-more {
+    flex-shrink: 0;
+    font-weight: 400;
 }
 .sense-list .sense-row + .sense-row {
     margin-top: 6px;
@@ -75,6 +84,10 @@ button.sense-link:hover:not(:disabled) {
     text-decoration: underline;
     text-underline-offset: 3px;
 }
+.sense-original {
+    display: block;
+    margin: 8px auto 0;
+}
 .sense-box > .sense-translate {
     margin-top: 8px;
 }
@@ -84,7 +97,7 @@ button.sense-link:hover:not(:disabled) {
 .sense-name {
     display: block;
     font-size: 16px;
-    font-weight: 600;
+    font-weight: 520;
     line-height: 1.38;
 }
 .sense-lemma {
@@ -141,7 +154,7 @@ button.sense-option {
 }
 .sense-option .sense-name {
     font-size: 14px;
-    font-weight: 560;
+    font-weight: 500;
 }
 .sense-arrow {
     color: var(--muted);
@@ -176,7 +189,7 @@ button.sense-action {
     background: var(--sense-bg);
     color: var(--sense-fg);
     font:
-        550 14px/1.35 Inter,
+        500 14px/1.35 Inter,
         system-ui,
         sans-serif;
     transition:

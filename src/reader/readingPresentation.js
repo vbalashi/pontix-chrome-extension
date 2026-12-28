@@ -3,33 +3,61 @@ import { phraseInput } from './readingAccess.js';
 
 const same = (a, b) => a?.trim().normalize('NFC').toLowerCase() === b?.trim().normalize('NFC').toLowerCase();
 
-// Only basic paired emphasis is meaningful here. No server string becomes markup.
-export function putEmphasis(host, text) {
+// Render text only. In Russian and Ukrainian notes, Latin examples can be
+// distinguished even when the translator omitted quotation marks.
+export function putEmphasis(host, text, target) {
     host.replaceChildren();
+    const mixed = target === 'ru' || target === 'uk';
+    const latin = /[\p{Script=Latin}\p{M}]+(?:[ ’'\-][\p{Script=Latin}\p{M}]+)*/gu;
+    function appendPlain(chunk) {
+        if (!mixed) return host.append(chunk);
+        let cursor = 0;
+        for (const match of chunk.matchAll(latin)) {
+            host.append(chunk.slice(cursor, match.index), el('em', match[0], 'note-source'));
+            cursor = match.index + match[0].length;
+        }
+        host.append(chunk.slice(cursor));
+    }
     let end = 0;
     for (const match of text.matchAll(/\*\*([^*\n]{1,300})\*\*|«([^«»\n]{1,160})»/gu)) {
         const word = match[1] || match[0];
-        host.append(text.slice(end, match.index), el('strong', word));
+        appendPlain(text.slice(end, match.index));
+        const source = mixed && /\p{Script=Latin}/u.test(word) && !/\p{Script=Cyrillic}/u.test(word);
+        host.append(el(source ? 'em' : 'strong', word, source ? 'note-source' : ''));
         end = match.index + match[0].length;
     }
-    host.append(text.slice(end));
+    appendPlain(text.slice(end));
 }
 
+const parts = {
+    'глагол': ['verb', 'v', 'ww', 'werkwoord', 'глагол'],
+    'глагольное выражение': ['verb phrase', 'verbal phrase'],
+    'существительное': ['noun', 'n', 'zelfstandig naamwoord', 'существительное'],
+    'прилагательное': ['adjective', 'adj', 'bijvoeglijk naamwoord', 'прилагательное'],
+    'наречие': ['adverb', 'adv', 'bijwoord', 'наречие'],
+    'местоимение': ['pronoun', 'voornaamwoord', 'местоимение'],
+    'предлог': ['preposition', 'voorzetsel', 'предлог'],
+    'союз': ['conjunction', 'voegwoord', 'союз'],
+    'артикль': ['article', 'lidwoord', 'артикль'],
+    'выражение': ['phrase', 'idiom', 'expression', 'выражение'],
+};
+
 export function paintSource(host, code, info, term) {
-    const known = code && code !== 'auto';
+    const known = code && code !== 'auto' && code !== 'und';
     const name = known ? languages[code] || code.toUpperCase() : 'Язык не определён';
     host.title = known ? 'Язык оригинала · ' + code.toUpperCase() : name;
-    host.replaceChildren();
+    const pos = info?.partOfSpeech?.toLowerCase().trim().replace(/\.$/, '');
+    const part = Object.keys(parts).find((key) => parts[key].includes(pos));
+    host.replaceChildren(name + (part && !info.suggestedForm ? ' · ' + part : ''));
     if (info?.lemma && !same(info.lemma, term)) {
-        const verb = /^(verb|v\.?|ww\.?|werkwoord|глагол|verb phrase)$/iu.test(info.partOfSpeech || '');
+        const verb = part === 'глагол' || part === 'глагольное выражение';
+        const label = info.suggestedForm ? 'Возможная форма' : verb ? 'Инфинитив' : 'Начальная форма';
+        const form = el('span', label + ' ', 'source-form');
         const lemma = el('strong', info.lemma);
         lemma.lang = known ? code : '';
-        host.append(
-            info.suggestedForm ? 'Возможная форма · ' : verb ? 'Инфинитив · ' : 'Начальная форма · ',
-            lemma,
-        );
-        if (known) host.append(el('span', ' · ' + code.toUpperCase(), 'source-code'));
-    } else host.textContent = name;
+        form.append(lemma);
+        host.append(form);
+    }
 }
 
 export function decorateResults(panel, targets, info, plainResults) {
@@ -38,6 +66,7 @@ export function decorateResults(panel, targets, info, plainResults) {
         const tag = row.querySelector('.tag');
         const translation = row.querySelector('.translated');
         tag.textContent = targets.length === 1 ? 'Здесь' : code.toUpperCase();
+        tag.classList.toggle('context-label', targets.length === 1);
         tag.title = languages[code] || code;
         if (!translation) continue;
         const usual = targets[0] === code && info?.usual;
@@ -56,8 +85,9 @@ export function decorateResults(panel, targets, info, plainResults) {
             const line = el('div', '', type);
             line.append(el('span', label), el('bdi', text));
             old?.remove();
-            if (type === 'usual') translation.after(line);
-            else translation.parentElement.append(line);
+            // Group both dictionary comparisons above the explanatory note.
+            const previous = type === 'literal' && row.querySelector('.usual');
+            (previous || translation).after(line);
         }
     }
 }
@@ -118,7 +148,7 @@ export function markSelection(host, input) {
 // original words, including gaps, and reject markup or unrelated quotations.
 export function offerExpression(panel, original, open) {
     const words = new Set(original.toLowerCase().match(/[\p{L}\p{M}]+/gu));
-    for (const node of panel.querySelectorAll('.reading-note strong')) {
+    for (const node of panel.querySelectorAll('.reading-note strong, .reading-note .note-source')) {
         const term = node.textContent.replace(/^«|»$/gu, '').trim();
         if (!/^[\p{L}\p{M} ’'–-]{1,70}(?:…|\.\.\.)[\p{L}\p{M} ’'–-]{1,70}$/u.test(term)) continue;
         if (
