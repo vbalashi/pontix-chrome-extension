@@ -1,3 +1,4 @@
+import { msg, attribute } from './readingLocale.js';
 import { button, el } from './readerSettings.js';
 import { selectionLanguage } from './readingAccess.js';
 
@@ -30,7 +31,7 @@ export function watchFragments(available, choose) {
         editing = true;
         const head = el('div', '', 'fragment-title');
         const cancel = button('×', close);
-        cancel.setAttribute('aria-label', 'Закрыть');
+        attribute(cancel, 'aria-label', msg('Закрыть'));
         head.append(el('strong', term), cancel);
         const slot = el('div');
         slot.setAttribute('aria-live', 'polite');
@@ -73,7 +74,7 @@ export function watchFragments(available, choose) {
               ? 'note'
               : 'source';
         const start = button(
-            term.includes(' ') ? 'Сохранить фразу' : 'Сохранить слово',
+            term.includes(' ') ? msg('Сохранить фразу') : msg('Сохранить слово'),
             () => {
                 openFragment(term, place, root);
             },

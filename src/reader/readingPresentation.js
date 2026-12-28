@@ -1,7 +1,29 @@
+import { msg, write, attribute } from './readingLocale.js';
 import { el, languages, button } from './readerSettings.js';
 import { phraseInput } from './readingAccess.js';
 
 const same = (a, b) => a?.trim().normalize('NFC').toLowerCase() === b?.trim().normalize('NFC').toLowerCase();
+
+// Compatibility with older server answers. Only collapse near-verbatim long
+// repeats. Keep a short idiom, an isolated contrast and the original response.
+export function repeatsPassage(a, b) {
+    if (!a || !b) return false;
+    const tokens = (s) => s.normalize('NFC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) || [];
+    const x = tokens(a), y = tokens(b);
+    if (!x.length || !y.length) return same(a, b);
+    if (x.join(' ') === y.join(' ')) return true;
+    if (Math.min(x.length, y.length) < 10 || Math.max(x.length, y.length) > 160) return false;
+    const lengths = new Uint16Array(y.length + 1);
+    for (const word of x) {
+        let diagonal = 0;
+        for (let j = 1; j <= y.length; j++) {
+            const previous = lengths[j];
+            lengths[j] = word === y[j - 1] ? diagonal + 1 : Math.max(previous, lengths[j - 1]);
+            diagonal = previous;
+        }
+    }
+    return 2 * lengths[y.length] / (x.length + y.length) >= 0.75;
+}
 
 // Render text only. In Russian and Ukrainian notes, Latin examples can be
 // distinguished even when the translator omitted quotation marks.
@@ -44,18 +66,18 @@ const parts = {
 
 export function paintSource(host, code, info, term) {
     const known = code && code !== 'auto' && code !== 'und';
-    const name = known ? languages[code] || code.toUpperCase() : 'Язык не определён';
-    host.title = known ? 'Язык оригинала · ' + code.toUpperCase() : name;
+    const name = known ? (languages[code] ? msg(languages[code]) : code.toUpperCase()) : msg('Язык не определён');
+    attribute(host, 'title', known ? msg('Язык оригинала · {0}', code.toUpperCase()) : name);
     const pos = info?.partOfSpeech?.toLowerCase().trim().replace(/\.$/, '');
     const part = Object.keys(parts).find((key) => parts[key].includes(pos));
-    host.replaceChildren(name + (part && !info.suggestedForm ? ' · ' + part : ''));
+    write(host, part && !info.suggestedForm ? msg('{0} · {1}', name, msg(part)) : name);
     if (info?.lemma && !same(info.lemma, term)) {
         const verb = part === 'глагол' || part === 'глагольное выражение';
-        const label = info.suggestedForm ? 'Возможная форма' : verb ? 'Инфинитив' : 'Начальная форма';
-        const form = el('span', label + ' ', 'source-form');
+        const label = info.suggestedForm ? msg('Возможная форма') : verb ? msg('Инфинитив') : msg('Начальная форма');
+        const form = el('span', label, 'source-form');
         const lemma = el('strong', info.lemma);
         lemma.lang = known ? code : '';
-        form.append(lemma);
+        form.append(' ', lemma);
         host.append(form);
     }
 }
@@ -67,17 +89,20 @@ export function decorateResults(panel, targets, info, plainResults, source, term
         const translation = row.querySelector('.translated');
         const explain = source === code;
         const single = targets.length === 1;
-        tag.textContent = explain
-            ? (single ? '' : code.toUpperCase() + ' · ') + 'Толкование'
-            : single ? 'Здесь' : code.toUpperCase();
-        tag.classList.toggle('context-label', single || explain);
+        const label = explain ? msg('Толкование') : single ? msg('Здесь') : msg('Перевод');
+        write(tag, single ? label : msg('{0} · {1}', code.toUpperCase(), label));
+        tag.classList.toggle('context-label', single);
+        tag.classList.toggle('multi-label', !single);
         tag.classList.toggle('meaning-label', explain);
-        tag.title = languages[code] || code;
+        attribute(tag, 'title', languages[code] ? msg(languages[code]) : code);
         if (!translation) continue;
         // Older plain responses can echo the selection and put the meaning in the note.
         // Keep the original result intact for a change of target order or language detection.
-        const echo = explain && same(translation.textContent, term);
+        const echo = explain && repeatsPassage(translation.textContent, term);
         const note = row.querySelector('.reading-note');
+        row.hidden = echo && !single && code !== targets[0] &&
+            !row.querySelector('.reading-note') && !alignedNotes?.find(r => r.target === code)?.note &&
+            !plainResults.get(code)?.result?.translatorComment;
         translation.hidden = echo;
         if (note) note.classList.toggle('definition-note', echo);
         const fallback = row.querySelector('.meaning-fallback');
@@ -87,7 +112,7 @@ export function decorateResults(panel, targets, info, plainResults, source, term
             line.lang = code;
             line.dir = 'auto';
             if (text) putEmphasis(line, text, code);
-            else line.textContent = 'Нет пояснения для этого фрагмента.';
+            else write(line, msg('Нет пояснения для этого фрагмента.'));
             line.classList.toggle('meaning-unavailable', !text);
             if (!fallback) translation.after(line);
         } else fallback?.remove();
@@ -96,12 +121,12 @@ export function decorateResults(panel, targets, info, plainResults, source, term
         const usual = !explain && targets[0] === code && info?.usual;
         const literal = !explain && plainResults.get(code)?.result?.literalTranslatedText;
         const lines = [
-            ['usual', 'Обычно', usual],
-            ['literal', 'Буквально', literal && !same(literal, usual || '') ? literal : ''],
+            ['usual', msg('Обычно'), usual],
+            ['literal', msg('Буквально'), literal && !same(literal, usual || '') ? literal : ''],
         ];
         for (const [type, label, text] of lines) {
             const old = row.querySelector('.' + type);
-            if (!text || same(text, translation.textContent)) {
+            if (!text || same(text, translation.textContent) || (type === 'literal' && repeatsPassage(text, translation.textContent))) {
                 old?.remove();
                 continue;
             }
@@ -183,8 +208,8 @@ export function offerExpression(panel, original, open) {
         )
             continue;
         const link = button(node.textContent, () => open(link, term), 'expression-link');
-        link.title = 'Найти выражение в словаре';
-        link.setAttribute('aria-label', link.title + ' · ' + term);
+        attribute(link, 'title', msg('Найти выражение в словаре'));
+        attribute(link, 'aria-label', msg('Найти выражение в словаре · {0}', term));
         node.replaceWith(link);
     }
 }

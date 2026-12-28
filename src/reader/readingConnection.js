@@ -1,3 +1,4 @@
+import { msg } from './readingLocale.js';
 import { button, el } from './readerSettings.js';
 
 // Ping only the active page. A failed ping can also mean restricted site
@@ -25,16 +26,16 @@ export async function checkReaderPage(browser, tabId, restore, current, host) {
     const restricted = tab.url && !/^https?:/.test(tab.url);
     const paste = host.querySelector('#empty-paste');
     if (!paste) return;
-    host.replaceChildren(el('h2', 'Выделение недоступно'));
+    host.replaceChildren(el('h2', msg('Выделение недоступно')));
     if (!restricted) {
         host.append(
             el(
                 'p',
-                'Эта вкладка не отвечает Pontix. После обновления страницы выделите текст снова.',
+                msg('Эта вкладка не отвечает Pontix. После обновления страницы выделите текст снова.'),
                 'muted',
             ),
             button(
-                'Обновить страницу',
+                msg('Обновить страницу'),
                 async () => {
                     if (await active()) await browser.tabs.reload(tabId).catch(() => {});
                 },

@@ -73,7 +73,7 @@ assert.equal(host.querySelector('.tag').textContent, 'Здесь');
 assert.equal(host.querySelector('.usual bdi').textContent, 'нуждаться');
 assert.equal(host.querySelector('.literal bdi').textContent, 'требуется');
 decorateResults(host, ['ru', 'en'], { usual: 'нужно' }, new Map());
-assert.equal(host.querySelector('.tag').textContent, 'RU');
+assert.equal(host.querySelector('.tag').textContent, 'RU · Перевод');
 assert.ok(!host.querySelector('.usual,.literal'));
 
 // A native-language row explains the selected sense. Other rows remain translations.
@@ -147,3 +147,34 @@ const { discussionInput } = await import(pathToFileURL(path.resolve(process.argv
 assert.deepEqual(discussionInput({ selectedText: 'ja ja', sentence: '📚 ja ja!' }, 1),
     { text: 'ja', context: '📚 ja ja!', start: 6 });
 assert.equal(discussionInput({ selectedText: 'ja' }, 9), null);
+
+const { repeatsPassage } = await import(pathToFileURL(path.resolve(process.argv[2], 'html/readingPresentation.js')));
+const invite = 'Приходите на наше зимнее представление «Пим и Пом», нарисуйте человечка из попкорна вместе с Бобом Попкорном или узнайте, как программировать что-нибудь с помощью повседневных предметов.';
+const variant = 'Загляните на наше зимнее представление «Пим и Пом», нарисуйте человечка из попкорна вместе с Бобом Попкорном или узнайте, как можно запрограммировать что-нибудь из повседневных предметов.';
+assert.ok(repeatsPassage(invite, variant));
+assert.ok(!repeatsPassage('принять решение', 'разрубить узел'));
+assert.ok(!repeatsPassage('принять решение', 'не принять решение'));
+assert.ok(repeatsPassage('Kom langs!', 'Kom langs.'));
+const { setLocale } = await import(pathToFileURL(path.resolve(process.argv[2], 'html/readingLocale.js')));
+const { messages } = await import(pathToFileURL(path.resolve(process.argv[2], 'html/readingMessages.js')));
+for (const [key, values] of Object.entries(messages)) {
+    assert.equal(values.length, 2);
+    for (const translation of values) {
+        assert.ok(translation.trim());
+        assert.deepEqual((translation.match(/\{\d+\}/g) || []).sort(), (key.match(/\{\d+\}/g) || []).sort());
+    }
+}
+host.innerHTML = '<section class="translation" data-target="ru"><span class="tag"></span><div><div class="translated"></div></div></section><section class="translation" data-target="nl"><span class="tag"></span><div><div class="translated"></div></div></section>';
+const ru = host.firstChild, nl = host.lastChild;
+ru.querySelector('.translated').textContent = invite;
+nl.querySelector('.translated').textContent = 'Kom langs!';
+decorateResults(host,['ru','nl'],{},new Map([['ru',{result:{literalTranslatedText:variant}}]]),'nl','Kom langs.');
+assert.ok(!host.querySelector('.literal') && nl.hidden && !ru.hidden);
+nl.querySelector('.translated').textContent = 'We nodigen je uit.';
+decorateResults(host,['ru','nl'],{},new Map(),'nl','Kom langs.');
+assert.ok(!nl.hidden);
+setLocale('nl');
+assert.equal(ru.querySelector('.tag').textContent, 'RU · Vertaling');
+assert.equal(nl.querySelector('.tag').textContent, 'NL · Betekenis');
+assert.equal(ru.querySelector('.translated').textContent, invite);
+setLocale('ru');

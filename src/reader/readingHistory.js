@@ -1,3 +1,4 @@
+import { msg, write, attribute, uiLocale, refreshLocale } from './readingLocale.js';
 import { button, el, languages } from './readerSettings.js';
 import { renderArticle } from './readingLibrary.js';
 
@@ -22,12 +23,12 @@ const dateKey = (date) =>
         String(date.getDate()).padStart(2, '0'),
     ].join('-');
 const dayLabel = (date) =>
-    date.toLocaleDateString('ru-RU', {
+    date.toLocaleDateString(uiLocale(), {
         day: 'numeric',
         month: 'long',
         ...(date.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }),
     });
-const clock = (date) => date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+const clock = (date) => date.toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit' });
 
 async function receipts(ownerId, languageCode) {
     const prefix = 'readerRecent:' + ownerId + ':';
@@ -65,7 +66,7 @@ function screen(open, heading, back, fromList) {
     const page = open(heading, back);
     const link = page.querySelector('.back');
     link.id = 'history-back';
-    link.textContent = fromList ? '← К сохранённому' : '← К чтению';
+    write(link, fromList ? msg('← К сохранённому') : msg('← К чтению'));
     const title = page.querySelector('h2');
     title.className = fromList === undefined ? 'history-heading' : 'history-lemma';
     title.dir = 'auto';
@@ -78,7 +79,7 @@ export async function showRecord({ open, reader, ownerId, target, home, record, 
     const container = el('div', '', 'history-record');
     const { form, manual } = forms.get(keyOf({ ...record, ownerId })) || {};
     if (form && form !== record.headword) {
-        const original = el('div', manual ? 'Введено · ' : 'В книге · ', 'history-meta');
+        const original = el('div', manual ? msg('Введено · ') : msg('В книге · '), 'history-meta');
         original.append(el('b', form));
         container.append(original);
     }
@@ -97,7 +98,7 @@ export async function showRecord({ open, reader, ownerId, target, home, record, 
     if (!back) {
         container.append(
             button(
-                'Всё сохранённое →',
+                msg('Всё сохранённое →'),
                 () =>
                     showLibrary({
                         open,
@@ -120,47 +121,48 @@ export async function showRecord({ open, reader, ownerId, target, home, record, 
           );
     if (!container.isConnected || !receipt) return;
     const date = new Date(receipt.addedAt);
-    when.textContent = 'Добавлено ' + dayLabel(date) + ' в ' + clock(date);
+    write(when, msg('Добавлено {0} в {1}', () => dayLabel(date), () => clock(date)));
 }
 
 export async function showLibrary({ open, reader, ownerId, target, home, resume = returnToReading(home) }) {
     const content = el('div', '', 'history-library');
     function mount() {
-        const page = screen(open, 'Сохранённое', resume);
+        const page = screen(open, msg('Сохранённое'), resume);
         page.append(content);
+        refreshLocale(content);
     }
     mount();
-    const status = el('div', 'Загружаем…', 'history-meta');
+    const status = el('div', msg('Загружаем…'), 'history-meta');
     status.setAttribute('role', 'status');
     content.append(status);
     const rows = await receipts(ownerId).catch(() => null);
     if (!content.isConnected) return;
     if (!rows || !rows.length) {
-        status.textContent = rows
-            ? 'Здесь появятся слова и фразы, добавленные в этом браузере.'
-            : 'Не удалось открыть сохранённое.';
+        write(status, rows
+            ? msg('Здесь появятся слова и фразы, добавленные в этом браузере.')
+            : msg('Не удалось открыть сохранённое.'));
         return;
     }
-    status.textContent = 'В этом браузере';
+    write(status, msg('В этом браузере'));
     const list = el('div', '', 'history-list');
     const bar = el('div', '', 'history-filters');
     const extra = el('div', '', 'history-filters history-range');
     extra.hidden = true;
-    const all = button('Все даты', () => filter('all'), '', 'history-all');
-    const today = button('Сегодня', () => filter('today'), '', 'history-today');
+    const all = button(msg('Все даты'), () => filter('all'), '', 'history-all');
+    const today = button(msg('Сегодня'), () => filter('today'), '', 'history-today');
     const dates = button('…', () => {
         if (!extra.hidden) return filter('all');
         extra.hidden = false;
         dates.setAttribute('aria-expanded', String(!extra.hidden));
     });
-    dates.title = 'Другие даты';
-    dates.setAttribute('aria-label', dates.title);
+    attribute(dates, 'title', msg('Другие даты'));
+    attribute(dates, 'aria-label', msg('Другие даты'));
     dates.setAttribute('aria-expanded', 'false');
-    const week = button('За 7 дней', () => filter('week'));
+    const week = button(msg('За 7 дней'), () => filter('week'));
     const date = el('input');
     date.type = 'date';
     date.max = dateKey(new Date());
-    date.setAttribute('aria-label', 'День сохранения');
+    attribute(date, 'aria-label', msg('День сохранения'));
     date.onchange = () => filter(date.value ? 'date' : 'all');
     bar.append(all, today, dates);
     extra.append(week, date);
@@ -209,7 +211,7 @@ export async function showLibrary({ open, reader, ownerId, target, home, resume 
             list.append(
                 el(
                     'div',
-                    period === 'today' ? 'За сегодня нет сохранений.' : 'За это время нет сохранений.',
+                    period === 'today' ? msg('За сегодня нет сохранений.') : msg('За это время нет сохранений.'),
                     'history-meta',
                 ),
             );
@@ -217,7 +219,7 @@ export async function showLibrary({ open, reader, ownerId, target, home, resume 
         }
         let cursor = 0,
             last;
-        const more = button('Показать ещё', next, 'history-link');
+        const more = button(msg('Показать ещё'), next, 'history-link');
         function next() {
             more.remove();
             const end = Math.min(cursor + 5, shown.length);
@@ -227,7 +229,7 @@ export async function showLibrary({ open, reader, ownerId, target, home, resume 
                 if (last !== dateKey(day)) {
                     last = dateKey(day);
                     list.append(
-                        el('h3', (last === dateKey(now) ? 'Сегодня, ' : '') + dayLabel(day), 'history-date'),
+                        el('h3', last === dateKey(now) ? msg('Сегодня, {0}', () => dayLabel(day)) : () => dayLabel(day), 'history-date'),
                     );
                 }
                 const entry = el('div', '', 'history-slot');
@@ -241,7 +243,7 @@ export async function showLibrary({ open, reader, ownerId, target, home, resume 
 
     async function load(row, slot) {
         const { entryId, languageCode, addedAt } = row;
-        slot.replaceChildren(el('span', 'Загружаем…', 'history-meta'));
+        slot.replaceChildren(el('span', msg('Загружаем…'), 'history-meta'));
         // Cache only while this list is open. Back restores the same DOM,
         // including focus, paging, filters and in-flight rows.
         row.pending ??= reader('recent', { ownerId, languageCode, entryId, target }).catch(() => null);
@@ -250,7 +252,7 @@ export async function showLibrary({ open, reader, ownerId, target, home, resume 
         if (!reply?.success) {
             row.pending = null;
             slot.replaceChildren(
-                button('Запись недоступна · Повторить', () => load(row, slot), 'history-link'),
+                button(msg('Запись недоступна · Повторить'), () => load(row, slot), 'history-link'),
             );
             return;
         }
@@ -286,7 +288,7 @@ export async function showLibrary({ open, reader, ownerId, target, home, resume 
         meaning.dir = 'auto';
         text.append(title, meaning);
         const stamp = new Date(addedAt);
-        const time = el('time', clock(stamp));
+        const time = el('time', () => clock(stamp));
         time.dateTime = stamp.toISOString();
         entry.append(text, time);
         slot.replaceChildren(entry);

@@ -1,3 +1,4 @@
+import { msg, textNode, write, attribute, uiLocale } from './readingLocale.js';
 import { button, el, languages, select } from './readerSettings.js';
 
 export { showLibrary } from './readingHistory.js';
@@ -5,7 +6,10 @@ export { showLibrary } from './readingHistory.js';
 const distinctLemma = (item, selection) =>
     item.headword.normalize('NFC').toLowerCase() !== selection.selectedText.normalize('NFC').toLowerCase();
 const capitalize = (text) => text.replace(/^\p{Ll}/u, (first) => first.toUpperCase());
-const senses = (n) => n + (n === 1 ? ' значение' : n < 5 ? ' значения' : ' значений');
+const senses = (n) => () => {
+    const form = new Intl.PluralRules(uiLocale()).select(n);
+    return msg(form === 'one' ? '{0} значение' : form === 'few' ? '{0} значения' : '{0} значений', n)();
+};
 const common = (rows, key) => (rows.length && rows.every((r) => r[key] === rows[0][key]) ? rows[0][key] : '');
 const needsTranslation = (item, target) =>
     item.entryId &&
@@ -80,20 +84,20 @@ function lockOthers(control) {
 
 function translationButton(options, missing, refresh) {
     const { target, current } = options;
-    const caption = missing.length > 1 ? 'Перевести значения' : 'Перевести значение';
+    const caption = missing.length > 1 ? msg('Перевести значения') : msg('Перевести значение');
     const control = button(
-        caption + ' · ' + target.toUpperCase(),
+        msg('{0} · {1}', caption, target.toUpperCase()),
         async () => {
             if (control.disabled || !current()) return;
             control.disabled = true;
-            control.textContent = 'Переводим…';
+            write(control, msg('Переводим…'));
             const scope = { ...options, current: () => current() && control.isConnected };
             const release = lockOthers(control);
             const results = await Promise.all(missing.map((item) => localize(scope, item, false)));
             release();
             if (!scope.current()) return;
             if (!results.some(Boolean)) {
-                control.textContent = 'Перевод недоступен · Повторить';
+                write(control, msg('Перевод недоступен · Повторить'));
                 control.disabled = false;
                 return;
             }
@@ -118,7 +122,7 @@ function articleContent(box, item, target, showLemma) {
             sample.append(localized('div', exampleTranslation, 'sense-example-translation', target));
         box.append(sample);
     }
-    if (item.translationUnavailable) box.append(el('div', 'Перевод статьи пока недоступен.', 'sense-notice'));
+    if (item.translationUnavailable) box.append(el('div', msg('Перевод статьи пока недоступен.'), 'sense-notice'));
 }
 
 // A history detail supplies no action. The same article body is used for
@@ -165,7 +169,7 @@ function option(item, target, caption, choose, mixed, showLemma, repeatedLabel) 
     if (caption) body.append(el('span', caption, 'sense-context'));
     if (mixed)
         body.append(
-            el('span', languages[item.languageCode] || item.languageCode.toUpperCase(), 'sense-caption'),
+            el('span', languages[item.languageCode] ? msg(languages[item.languageCode]) : item.languageCode.toUpperCase(), 'sense-caption'),
         );
     body.append(
         localized(
@@ -177,7 +181,7 @@ function option(item, target, caption, choose, mixed, showLemma, repeatedLabel) 
     );
     const detail = item.definition && name !== item.definition ? item.definition : item.example;
     if (detail && detail !== name) body.append(localized('span', detail, 'sense-summary', item.languageCode));
-    if (item.already) body.append(el('span', '✓ Уже сохранено', 'sense-already'));
+    if (item.already) body.append(el('span', msg('✓ Уже сохранено'), 'sense-already'));
     const arrow = el('span', '›', 'sense-arrow');
     arrow.setAttribute('aria-hidden', 'true');
     control.append(body, arrow);
@@ -194,7 +198,7 @@ function expiredManualInput(selection, reply) {
 function saveAction(options, item, draft) {
     const { ownerId, selection, reader, current, onSaved, onRecord, readOnly } = options;
     if (!item.already && (readOnly || !selection.sourceBinding))
-        return el('div', 'Чтобы сохранить, выделите текст на странице.', 'sense-notice');
+        return el('div', msg('Чтобы сохранить, выделите текст на странице.'), 'sense-notice');
     const status = el('div', '', 'sense-notice');
     status.setAttribute('role', 'status');
     const slot = el('div');
@@ -206,7 +210,7 @@ function saveAction(options, item, draft) {
         status.textContent = '';
         control.setAttribute('aria-busy', 'true');
         control.setAttribute('aria-disabled', 'true');
-        control.textContent = 'Добавляем…';
+        write(control, msg('Добавляем…'));
         const card = control.closest('.sense-article');
         const release = lockOthers(control);
 
@@ -225,9 +229,9 @@ function saveAction(options, item, draft) {
             item.entryId = reply.result.entryId || item.entryId;
             draft = null;
             const badge = card.querySelector('.sense-draft');
-            if (badge) badge.textContent = /\s/u.test(headword) ? 'Выражение' : 'Значение';
+            if (badge) write(badge, /\s/u.test(headword) ? msg('Выражение') : msg('Значение'));
             showAction();
-            if (reply.result.recentFailed) status.textContent = 'Сохранено, но дата добавления недоступна.';
+            if (reply.result.recentFailed) write(status, msg('Сохранено, но дата добавления недоступна.'));
             onSaved?.({ ...reply.result, languageCode, headword, entryId: item.entryId, item: { ...item } });
             return;
         }
@@ -236,17 +240,17 @@ function saveAction(options, item, draft) {
             item.entryId = reply.entryId;
             draft = null;
             const badge = card.querySelector('.sense-draft');
-            if (badge) badge.textContent = /\s/u.test(headword) ? 'Выражение' : 'Значение';
-            status.textContent = 'Статья создана. Осталось добавить её в сохранённое.';
-            control.textContent = 'Завершить добавление';
+            if (badge) write(badge, /\s/u.test(headword) ? msg('Выражение') : msg('Значение'));
+            write(status, msg('Статья создана. Осталось добавить её в сохранённое.'));
+            write(control, msg('Завершить добавление'));
             return;
         }
         if (expiredManualInput(selection, reply)) {
             control.hidden = true;
-            status.textContent = 'Проверьте значение ещё раз.';
+            write(status, msg('Проверьте значение ещё раз.'));
             slot.append(
                 button(
-                    'Повторить поиск',
+                    msg('Повторить поиск'),
                     () => current() && chooseMeaning(options),
                     'sense-link sense-retry',
                 ),
@@ -254,19 +258,18 @@ function saveAction(options, item, draft) {
             return;
         }
         const reason = {
-            existing_entry: 'Нашлась готовая статья. Проверьте её перед добавлением.',
-            stale_selection: 'Выделите фрагмент ещё раз.',
-            choose_list: 'Не удалось определить, куда добавить значение.',
-            busy: 'Дождитесь окончания предыдущего добавления.',
+            existing_entry: msg('Нашлась готовая статья. Проверьте её перед добавлением.'),
+            stale_selection: msg('Выделите фрагмент ещё раз.'),
+            choose_list: msg('Не удалось определить, куда добавить значение.'),
+            busy: msg('Дождитесь окончания предыдущего добавления.'),
         };
-        status.textContent =
-            reason[reply?.error] || 'Не удалось подтвердить добавление. Проверьте словарь ещё раз.';
+        write(status, reason[reply?.error] || msg('Не удалось подтвердить добавление. Проверьте словарь ещё раз.'));
         if (reply?.error === 'busy') return showAction();
         control.hidden = true;
         if (reply?.error !== 'stale_selection')
             slot.append(
                 button(
-                    'Проверить словарь',
+                    msg('Проверить словарь'),
                     () => current() && chooseMeaning(options),
                     'sense-link sense-retry',
                 ),
@@ -277,15 +280,15 @@ function saveAction(options, item, draft) {
         const brand = el('span', '2000', 'sense-brand');
         brand.append(el('span', 'nl'));
         if (item.already) {
-            control.replaceChildren(el('span', '✓', 'sense-tick'), 'Сохранено в ', brand, el('span', '›'));
-            control.setAttribute('aria-label', 'Сохранено в 2000nl. Открыть запись');
-            control.title = 'Открыть сохранённое значение';
+            control.replaceChildren(el('span', '✓', 'sense-tick'), textNode(msg('Сохранено в ')), brand, el('span', '›'));
+            attribute(control, 'aria-label', msg('Сохранено в 2000nl. Открыть запись'));
+            attribute(control, 'title', msg('Открыть сохранённое значение'));
         } else {
-            const verb = draft ? 'Создать статью в' : 'Сохранить в';
-            control.replaceChildren(verb + ' ', brand);
-            control.title = draft
-                ? 'Создать статью и сохранить её в личной коллекции'
-                : 'Сохранить это значение в личной коллекции без начала обучения';
+            const verb = draft ? msg('Создать статью в') : msg('Сохранить в');
+            control.replaceChildren(textNode(verb), ' ', brand);
+            attribute(control, 'title', draft
+                ? msg('Создать статью и сохранить её в личной коллекции')
+                : msg('Сохранить это значение в личной коллекции без начала обучения'));
         }
     }
     showAction();
@@ -298,19 +301,19 @@ function offerDraft(options, headword, context) {
     const multi = /\s/u.test(headword);
     const box = el('div', '', 'sense-box');
     box.append(
-        el('div', multi ? 'В словаре пока нет этой фразы' : 'В словаре пока нет этого слова', 'sense-name'),
+        el('div', multi ? msg('В словаре пока нет этой фразы') : msg('В словаре пока нет этого слова'), 'sense-name'),
     );
     host.replaceChildren(box);
     if (readOnly || !selection.sourceBinding) {
-        box.append(el('div', 'Чтобы сохранить, выделите текст на странице.', 'sense-notice'));
+        box.append(el('div', msg('Чтобы сохранить, выделите текст на странице.'), 'sense-notice'));
         return;
     }
     if (headword.length > 300 || headword.split(/\s+/u).length > 25) {
-        box.append(el('div', 'Выделите часть выражения покороче.', 'sense-notice'));
+        box.append(el('div', msg('Выделите часть выражения покороче.'), 'sense-notice'));
         return;
     }
     if (languageCode === 'auto') {
-        const source = select({ auto: 'Уточните язык', ...languages }, 'auto', 'Язык оригинала');
+        const source = select({ auto: msg('Уточните язык'), ...languages }, 'auto', msg('Язык оригинала'));
         source.onchange = () => {
             if (source.value !== 'auto' && current())
                 chooseMeaning({ ...options, languageCode: source.value });
@@ -320,15 +323,17 @@ function offerDraft(options, headword, context) {
     }
     if (options.dictionaryForm) {
         box.replaceChildren(
-            el('div', 'Возможная форма для словаря', 'sense-caption'),
+            el('div', msg('Возможная форма для словаря'), 'sense-caption'),
             localized('span', headword, 'sense-lemma', languageCode),
         );
     }
-    const input = (multi ? 'фразу' : 'слово') + (context !== headword ? ' и предложение' : '');
-    box.append(el('div', 'ИИ в 2000nl получит ' + input + '.', 'sense-notice'));
+    const notice = context !== headword
+        ? (multi ? msg('ИИ в 2000nl получит фразу и предложение.') : msg('ИИ в 2000nl получит слово и предложение.'))
+        : (multi ? msg('ИИ в 2000nl получит фразу.') : msg('ИИ в 2000nl получит слово.'));
+    box.append(el('div', notice, 'sense-notice'));
     async function prepare() {
         if (!current()) return;
-        loading(host, 'Готовим статью…');
+        loading(host, msg('Готовим статью…'));
         const reply = await reader('articleDraft', {
             ownerId,
             languageCode,
@@ -340,15 +345,15 @@ function offerDraft(options, headword, context) {
         if (!current()) return;
         if (reply?.error === 'existing_entry') return chooseMeaning(options);
         if (expiredManualInput(selection, reply)) {
-            retry(options, 'Проверьте значение ещё раз.', 'Повторить поиск', () => chooseMeaning(options));
+            retry(options, msg('Проверьте значение ещё раз.'), msg('Повторить поиск'), () => chooseMeaning(options));
             return;
         }
         if (reply?.error === 'stale_selection') {
-            host.replaceChildren(el('div', 'Выделите фрагмент ещё раз.', 'sense-notice'));
+            host.replaceChildren(el('div', msg('Выделите фрагмент ещё раз.'), 'sense-notice'));
             return;
         }
         if (!reply?.success || !reply.result?.item?.definition || !reply.result.draft) {
-            retry(options, 'Не удалось подготовить статью.', 'Повторить', prepare);
+            retry(options, msg('Не удалось подготовить статью.'), msg('Повторить'), prepare);
             return;
         }
         const { item, draft } = reply.result;
@@ -357,7 +362,7 @@ function offerDraft(options, headword, context) {
             item,
             target,
             showLemma: !host.closest('.fragment-pop') || distinctLemma(item, selection),
-            heading: 'Новая статья',
+            heading: msg('Новая статья'),
             action: saveAction(options, item, draft),
         });
         card.querySelector('.sense-caption').classList.add('sense-draft');
@@ -365,10 +370,10 @@ function offerDraft(options, headword, context) {
         action?.focus({ preventScroll: true });
         action?.scrollIntoView({ block: 'nearest' });
     }
-    box.append(button('Подготовить статью', prepare, 'sense-action sense-prepare'));
+    box.append(button(msg('Подготовить статью'), prepare, 'sense-action sense-prepare'));
     if (options.dictionaryForm) {
         box.append(
-            button('Оставить как в тексте', () => {
+            button(msg('Оставить как в тексте'), () => {
                 if (current()) chooseMeaning({ ...options, dictionaryForm: undefined, exactOnly: true });
             }, 'sense-link sense-original'),
         );
@@ -507,7 +512,7 @@ function showChoices(options, rows) {
                     option(
                         item,
                         target,
-                        item === best ? 'В этом тексте' : '',
+                        item === best ? msg('В этом тексте') : '',
                         () => expand(item),
                         mixed,
                         distinctLemma(item, options.selection) && (!sameLemma || !onInfo),
@@ -519,14 +524,14 @@ function showChoices(options, rows) {
             const isPhrase = /\s/u.test(item.headword);
             const heading =
                 item.suggestedForm && !onInfo
-                    ? 'Возможная форма'
+                    ? msg('Возможная форма')
                     : item === best
-                      ? 'В этом тексте'
+                      ? msg('В этом тексте')
                       : isPhrase
-                        ? 'Выражение'
-                        : 'Значение';
+                        ? msg('Выражение')
+                        : msg('Значение');
             const more = {
-                text: list || rows.length === 1 ? 'Свернуть  ⌃' : 'Ещё ' + senses(rows.length - 1) + ' ⌄',
+                text: list || rows.length === 1 ? msg('Свернуть  ⌃') : msg('Ещё {0} ⌄', senses(rows.length - 1)),
                 toggle: () => expand(null),
             };
             const card = renderArticle({
@@ -580,12 +585,12 @@ export async function chooseMeaning(options) {
         return;
     }
     const context = selection.sentence || selection.selectedText;
-    loading(host, 'Ищем значения…');
+    loading(host, msg('Ищем значения…'));
     const reply = await reader('readingLookup', { ownerId, languageCode, target, text, context });
     if (!current()) return;
     const items = reply?.result?.items;
     const failed = () =>
-        retry(options, 'Не удалось проверить словарь.', 'Повторить поиск', () => chooseMeaning(options));
+        retry(options, msg('Не удалось проверить словарь.'), msg('Повторить поиск'), () => chooseMeaning(options));
     if (!reply?.success || !Array.isArray(items)) return failed();
     const matches = items.filter((item) => ['exact', 'inflection'].includes(item.matchRelation));
     const unique = new Map(matches.filter((item) => item.canCollect).map((item) => [item.entryId, item]));

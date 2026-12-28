@@ -52,15 +52,27 @@ chrome.runtime.onConnect.addListener((port) => {
 
 // A browser-supplied selection may come from an inaccessible frame. Bind it
 // as an explicit text excerpt, never as if the top page contained that text.
-chrome.runtime.onInstalled.addListener(() => {
+function selectionTitle(locale) {
+    if (locale === 'nl') return 'Uitleg in Pontix';
+    if (locale === 'en') return 'Explain in Pontix';
+    return 'Разобрать в Pontix';
+}
+chrome.runtime.onInstalled.addListener(async () => {
+    const { readingHome } = await chrome.storage.local.get('readingHome');
     chrome.contextMenus.removeAll(() => {
         chrome.contextMenus.create({
             id: 'pontix-read',
-            title: 'Разобрать в Pontix',
+            title: selectionTitle(readingHome?.locale),
             contexts: ['selection'],
             documentUrlPatterns: ['https://*/*', 'http://*/*'],
         });
     });
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+    const change = changes.readingHome;
+    if (area !== 'local' || change?.oldValue?.locale === change?.newValue?.locale) return;
+    chrome.contextMenus.update('pontix-read', { title: selectionTitle(change.newValue?.locale) })
+        .catch(() => {});
 });
 chrome.contextMenus.onClicked.addListener((info, tab) => {
     if (info.menuItemId !== 'pontix-read' || info.editable || !info.selectionText || !tab?.active) return;

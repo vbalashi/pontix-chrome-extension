@@ -192,6 +192,12 @@ async function run() {
             );
             await panel.evaluate(`${button}.click()`);
         }
+        const language = async code => panel.evaluate(`(() => {
+            const picker = document.querySelector('#ui-language');
+            picker.value = "${code}";
+            picker.dispatchEvent(new Event('change'));
+            return document.documentElement.lang;
+        })()`);
         const click = (id) => clickSelector('#' + id);
         const resultIncludes = (text) =>
             panel.evaluate(
@@ -267,6 +273,7 @@ async function run() {
             });
             assert.deepEqual(detected, ['nl', 'en', 'de', 'nl']);
             await waitFor('#empty-paste');
+            assert.ok(!await visible('#paste-text'));
             await click('settings');
             assert.ok(
                 await panel.evaluate(
@@ -291,6 +298,11 @@ async function run() {
                     );
                 }),
             );
+            for (const [locale, pasteLabel] of [['en','Paste text'], ['nl','Tekst plakken'], ['ru','Вставить текст']]) {
+                assert.equal(await language(locale), locale);
+                assert.equal(await panel.evaluate("document.getElementById('empty-paste').textContent"), pasteLabel);
+                await shot('preferences-' + locale);
+            }
             await click('my-languages');
             await clickSelector('.favorite-languages input[value=fr]');
             await click('profiles');
@@ -419,7 +431,7 @@ async function run() {
                     return (
                         prefs?.targets?.join(',') === 'en,ru' &&
                         prefs.favorites.join(',') === 'ru,en,de' &&
-                        Object.keys(prefs).sort().join(',') === 'favorites,targets,theme'
+                        Object.keys(prefs).sort().join(',') === 'favorites,locale,targets,theme' && prefs.locale === 'ru'
                     );
                 }),
             );
@@ -1021,6 +1033,18 @@ async function run() {
             await until('two answers', () => panel.evaluate("document.querySelectorAll('.ask-answer').length===2"));
             assert.ok(await panel.evaluate(`document.querySelector('.ask-form').getBoundingClientRect().bottom <= innerHeight + 1`));
             await shot('discussion');
+            await click('settings');
+            await language('nl');
+            await shot('preferences-signed');
+            await click('settings');
+            assert.ok(await panel.evaluate(`document.querySelector('.ask-toggle').textContent === 'Gesprek inklappen' &&
+                document.querySelector('.tag').textContent === 'Betekenis' &&
+                document.querySelector('.translated').textContent.includes('полоса суши') &&
+                document.querySelector('.ask-question').textContent === 'А где она находится?'`));
+            await shot('discussion-nl');
+            await click('settings');
+            await language('ru');
+            await click('settings');
             await clickSelector('.ask-toggle');
             assert.ok(!(await visible('.ask-form')));
             await clickSelector('.ask-toggle');
@@ -1044,6 +1068,18 @@ async function run() {
                 document.querySelector('.translation[data-target=ru] .translated')?.textContent === 'книга' &&
                 !!document.querySelector('.sense-option') && !document.querySelector('.sense-translate')`));
             await shot('dutch-definition');
+            await click('settings');
+            await language('en');
+            await click('settings');
+            assert.ok(await panel.evaluate(`(() => {
+                const [a,b] = document.querySelectorAll('.translation .tag');
+                return a.textContent === 'NL · Definition' && b.textContent === 'RU · Translation' &&
+                    getComputedStyle(a).font === getComputedStyle(b).font;
+            })()`));
+            await shot('dutch-definition-en');
+            await click('settings');
+            await language('ru');
+            await click('settings');
             assert.ok(!(await visible('.ask-answer, .ask-toggle')));
             await click('profiles');
             await clickSelector('.reading-language input[value=ru]');

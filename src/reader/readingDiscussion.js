@@ -1,3 +1,4 @@
+import { msg, write, attribute } from './readingLocale.js';
 import { button, el } from './readerSettings.js';
 import { phraseInput } from './readingAccess.js';
 import { putEmphasis } from './readingPresentation.js';
@@ -12,13 +13,13 @@ export function discussionInput(selection, child) {
 }
 
 function problem(reply) {
-    if (reply?.status === 401 || reply?.error === '2000nl_session_changed') return 'Войдите в 2000nl заново.';
-    if (reply?.error === 'assistant_allowance_exhausted') return 'Лимит ответов ИИ исчерпан.';
-    if (reply?.status === 403) return 'Ответы ИИ недоступны для этого аккаунта.';
-    if (reply?.status === 429) return 'Слишком много вопросов. Попробуйте чуть позже.';
-    if (reply?.status === 422) return 'Задайте вопрос о выделенном тексте.';
-    if (reply?.status === 404) return 'Уточнения пока недоступны.';
-    return 'Не удалось получить ответ. Можно отправить вопрос ещё раз.';
+    if (reply?.status === 401 || reply?.error === '2000nl_session_changed') return msg('Войдите в 2000nl заново.');
+    if (reply?.error === 'assistant_allowance_exhausted') return msg('Лимит ответов ИИ исчерпан.');
+    if (reply?.status === 403) return msg('Ответы ИИ недоступны для этого аккаунта.');
+    if (reply?.status === 429) return msg('Слишком много вопросов. Попробуйте чуть позже.');
+    if (reply?.status === 422) return msg('Задайте вопрос о выделенном тексте.');
+    if (reply?.status === 404) return msg('Уточнения пока недоступны.');
+    return msg('Не удалось получить ответ. Можно отправить вопрос ещё раз.');
 }
 
 // Keep only open-session state. Attaching or expanding the composer never sends data.
@@ -48,20 +49,20 @@ export function attachDiscussion({ row, chats, selection, child, ownerId, reader
     const box = el('div', '', 'ask-box');
     const log = el('div', '', 'ask-log');
     log.setAttribute('role', 'log');
-    log.setAttribute('aria-label', 'Уточнения к выделению');
+    attribute(log, 'aria-label', msg('Уточнения к выделению'));
     const form = el('form', '', 'ask-form');
     const field = el('textarea');
     field.rows = 1;
     field.maxLength = 600;
-    field.placeholder = 'Что хотите уточнить?';
-    field.setAttribute('aria-label', 'Вопрос о выделении');
+    attribute(field, 'placeholder', msg('Что хотите уточнить?'));
+    attribute(field, 'aria-label', msg('Вопрос о выделении'));
     field.autocomplete = 'off';
     field.dir = 'auto';
     field.value = state.draft;
     const send = el('button', '↑', 'ask-send');
     send.type = 'submit';
-    send.title = 'Отправить в ИИ через 2000nl вопрос, выделение с предложением, пояснение и до четырёх предыдущих вопросов с ответами';
-    send.setAttribute('aria-label', 'Отправить вопрос');
+    attribute(send, 'title', msg('Отправить в ИИ через 2000nl вопрос, выделение с предложением, пояснение и до четырёх предыдущих вопросов с ответами'));
+    attribute(send, 'aria-label', msg('Отправить вопрос'));
     const error = el('div', '', 'ask-error');
     error.setAttribute('role', 'alert');
     form.append(field, send);
@@ -70,7 +71,7 @@ export function attachDiscussion({ row, chats, selection, child, ownerId, reader
     row.append(root);
     function expand() {
         toggle.setAttribute('aria-expanded', String(state.expanded));
-        toggle.textContent = state.expanded ? 'Свернуть диалог' : state.turns.length ? 'Продолжить диалог' : 'Уточнить у ИИ';
+        write(toggle, state.expanded ? msg('Свернуть диалог') : state.turns.length ? msg('Продолжить диалог') : msg('Уточнить у ИИ'));
         box.hidden = !state.expanded;
     }
     function focus() {
@@ -95,11 +96,11 @@ export function attachDiscussion({ row, chats, selection, child, ownerId, reader
             putEmphasis(a, answer, target);
             log.append(q, a);
         }
-        if (state.pending) log.append(el('div', state.draft, 'ask-question'), el('div', 'Отвечаю…', 'muted'));
-        error.textContent = state.error;
+        if (state.pending) log.append(el('div', state.draft, 'ask-question'), el('div', msg('Отвечаю…'), 'muted'));
+        write(error, state.error);
         field.readOnly = state.pending;
         field.value = state.pending ? '' : state.draft;
-        field.placeholder = turns.length ? 'Спросить подробнее…' : 'Что хотите уточнить?';
+        attribute(field, 'placeholder', turns.length ? msg('Спросить подробнее…') : msg('Что хотите уточнить?'));
         resize();
         if (!box.hidden) log.scrollTop = log.scrollHeight;
     }

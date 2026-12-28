@@ -1,3 +1,4 @@
+import { msg } from './readingLocale.js';
 // One selection, one ephemeral response. Hover, word navigation and return are local.
 import { putEmphasis } from './readingPresentation.js';
 import { button, el } from './readerSettings.js';
@@ -26,7 +27,7 @@ export function syncNotes(host, targets, getNote) {
         if (!index) body.append(note);
         else {
             const more = el('details', '', 'other-note');
-            more.append(el('summary', 'Пояснение · ' + target.toUpperCase()), note);
+            more.append(el('summary', msg('Пояснение · {0}', target.toUpperCase())), note);
             body.append(more);
         }
     }
@@ -107,7 +108,7 @@ export function renderPhrase({
         if (child) {
             heading.append(term);
             const back = button(
-                '← К фразе',
+                msg('← К фразе'),
                 () => {
                     draw();
                     heading.querySelectorAll('.word')[id]?.focus({ preventScroll: true });
@@ -162,7 +163,7 @@ export function renderPhrase({
             );
         if (lookup) {
             const save = button(
-                'Выбрать значение для сохранения',
+                msg('Выбрать значение для сохранения'),
                 () => {
                     save.disabled = true;
                     lookup(term, source, context).finally(() => {
@@ -171,12 +172,12 @@ export function renderPhrase({
                 },
                 'soft',
             );
-            host.append(save, el('small', 'Для поиска 2000nl получит выделение и предложение.'));
+            host.append(save, el('small', msg('Для поиска 2000nl получит выделение и предложение.')));
         }
         if (onView) onView(term, source, id);
         if (!onView && !child && context !== text) {
             const d = el('details');
-            d.append(el('summary', 'Предложение в книге'), el('p', context));
+            d.append(el('summary', msg('Предложение в книге')), el('p', context));
             host.append(d);
         }
     }

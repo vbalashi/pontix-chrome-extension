@@ -9,6 +9,7 @@ import {
     providers,
     defaults,
 } from './readerSettings.js';
+import { write, msg } from './readingLocale.js';
 import { startReading } from './readingHome.js';
 import { renderPhrase } from './phrasePanel.js';
 import { recentScreen } from './readerRecent.js';
@@ -50,7 +51,7 @@ async function persist() {
 }
 function toast(text, err = false) {
     clearTimeout(feedback);
-    $('status').textContent = text;
+    write($('status'), text);
     $('status').className = err ? 'error' : '';
     if (text)
         feedback = setTimeout(
@@ -138,7 +139,7 @@ function explain(r) {
 function open(title, back = home) {
     $('reading').hidden = true;
     $('sheet').hidden = false;
-    const b = button('←  Назад', back, 'back');
+    const b = button(msg('←  Назад'), back, 'back');
     $('sheet').replaceChildren(b, el('h2', title));
     document.querySelector('main').scrollTop = 0;
     b.focus();

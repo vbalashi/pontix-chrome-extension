@@ -1,3 +1,5 @@
+import { textNode, write, attribute, msg } from './readingLocale.js';
+
 export const languages = {
     nl: 'Нидерландский',
     en: 'Английский',
@@ -54,7 +56,7 @@ export const defaults = {
 };
 export const el = (tag, text = '', cls = '') => {
     const node = document.createElement(tag);
-    if (text) node.textContent = text;
+    if (text) node.append(textNode(text));
     if (cls) node.className = cls;
     return node;
 };
@@ -67,8 +69,12 @@ export function button(text, handler, cls = '', id = '') {
 }
 export function select(items, value, title) {
     const sel = el('select');
-    sel.setAttribute('aria-label', title);
-    for (const [code, label] of Object.entries(items)) sel.add(new Option(label, code));
+    attribute(sel, 'aria-label', title);
+    for (const [code, label] of Object.entries(items)) {
+        const option = new Option('', code);
+        write(option, languages[code] === label ? msg(label) : label);
+        sel.add(option);
+    }
     sel.value = value;
     return sel;
 }
