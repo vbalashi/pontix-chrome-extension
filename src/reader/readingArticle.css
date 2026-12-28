@@ -57,8 +57,12 @@
     overflow-anchor: none;
 }
 .sense-brand {
+    white-space: nowrap;
     color: var(--muted);
     font-weight: 500;
+}
+.sense-brand > span {
+    color: var(--sense-fg);
 }
 .sense-row > .sense-article {
     padding: 12px;

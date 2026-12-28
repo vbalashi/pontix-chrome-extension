@@ -266,13 +266,15 @@ function saveAction(options, item, draft) {
     });
     function showAction() {
         control.className = item.already ? 'sense-action sense-saved' : 'sense-action sense-add';
+        const brand = el('span', '2000', 'sense-brand');
+        brand.append(el('span', 'nl'));
         if (item.already) {
-            control.replaceChildren(el('span', '✓', 'sense-tick'), 'Сохранено в 2000nl', el('span', '›'));
+            control.replaceChildren(el('span', '✓', 'sense-tick'), 'Сохранено в ', brand, el('span', '›'));
             control.setAttribute('aria-label', 'Сохранено в 2000nl. Открыть запись');
             control.title = 'Открыть сохранённое значение';
         } else {
             const verb = draft ? 'Создать статью в' : 'Сохранить в';
-            control.replaceChildren(verb + ' ', el('span', '2000nl', 'sense-brand'));
+            control.replaceChildren(verb + ' ', brand);
             control.title = draft
                 ? 'Создать статью и сохранить её в личной коллекции'
                 : 'Сохранить это значение в личной коллекции без начала обучения';

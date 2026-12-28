@@ -874,7 +874,11 @@ async function run() {
                 const label = opened.querySelector('.sense-brand');
                 const animated = opened.parentElement.getAnimations().length > 0;
                 return Math.abs(opened.getBoundingClientRect().top - top) < 1 &&
-                    label?.textContent === '2000nl' && animated !== matchMedia('(prefers-reduced-motion: reduce)').matches;
+                    label?.textContent === '2000nl' && label.firstChild.textContent === '2000' &&
+                    label.lastElementChild?.textContent === 'nl' &&
+                    getComputedStyle(label).color !== getComputedStyle(label.lastElementChild).color &&
+                    getComputedStyle(label.lastElementChild).color === getComputedStyle(opened.querySelector('.sense-add')).color &&
+                    animated !== matchMedia('(prefers-reduced-motion: reduce)').matches;
             })()`));
             await until('expansion completes', () => panel.evaluate(
                 "document.querySelector('.sense-article').parentElement.getAnimations().length === 0",
