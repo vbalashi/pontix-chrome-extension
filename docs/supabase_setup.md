@@ -157,7 +157,7 @@ export SUPABASE_URL="https://your-project.supabase.co"
 export SUPABASE_ANON_KEY="your-anon-key"
 ```
 
-The `npm run build` command will read these variables and generate
+The `npm run build:legacy` command will read these variables and generate
 `supabase-client.js` with the proper credentials.
 
 ## 5. Data Structure Explanation

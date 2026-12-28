@@ -6,6 +6,7 @@ build/
 .build/
 .worktrees/
 dist/
+/releases/
 
 # Environment variables and sensitive data
 .env

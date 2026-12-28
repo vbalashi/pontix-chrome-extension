@@ -1,4 +1,4 @@
-// Isolated Reader builds. The store identity requires explicit opt-in. Do not copy the default build, .env, cloud sync, fixtures or user settings.
+// Isolated Reader builds. The primary package uses --store. Do not copy the default build, .env, cloud sync, fixtures or user settings.
 const fs = require('node:fs');
 const { createHash } = require('node:crypto');
 const store = process.argv[2] === '--store';
@@ -27,7 +27,7 @@ fs.mkdirSync(path.join(out, 'html'), { recursive: true });
 function copy(src, dest) {
     fs.cpSync(path.join(__dirname, src), path.join(out, dest), { recursive: true });
 }
-// Bind the shared Connect module at build time. Keep the default target unchanged.
+// Bind the shared Connect module at build time. Do not change the source identity.
 const platform = fs.readFileSync(path.join(__dirname, 'src/scripts/platformClient.js'), 'utf8');
 const declaration = "export const DEFAULT_2000NL_CLIENT_ID = 'pontix_chrome';";
 if (platform.split(declaration).length !== 2) throw new Error('Review the platform client ID binding.');

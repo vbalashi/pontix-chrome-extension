@@ -10,3 +10,4 @@
 .env.development
 .env.production
 (?d)dist/
+(?d)releases/
