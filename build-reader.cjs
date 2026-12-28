@@ -100,6 +100,7 @@ for (const f of [
     'readerManual',
     'readerProviders',
     'phraseAnalysis',
+    'readerLog',
     'readerWorker',
 ])
     copy('src/reader/' + f + '.js', f === 'readerWorker' ? workerFile : f + '.js');
@@ -108,6 +109,7 @@ for (const f of [
     'reader.css',
     'reader.js',
     'readingPremium.js',
+    'readingLog.js',
     'readingPreferences.css',
     'readingAccess.js', 'readingLocale.js', 'readingMessages.js', 'readingPreferences.js',
     'readingLibrary.js',

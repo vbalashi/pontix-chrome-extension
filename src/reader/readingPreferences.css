@@ -106,3 +106,24 @@
 }
 .pref-about span { display: block; margin: 14px 0 5px; }
 .pref-about p { margin: 0; color: var(--muted); }
+.reading-home .log-chip {
+    font: 600 10px/1 system-ui;
+    border-radius: 12px;
+    color: var(--sense-link);
+    background: var(--soft);
+    padding: 4px 6px;
+    min-height: 20px;
+    white-space: nowrap;
+}
+.log-chip[hidden], .pref-log [hidden] { display: none; }
+.pref-log {
+    margin-top: 12px;
+    border-top: 1px solid var(--rule);
+    padding-top: 14px;
+    font-size: 14px;
+}
+.pref-log strong { display: block; margin-bottom: 6px; }
+.pref-log p, .pref-log small { color: var(--muted); font-size: 13px; }
+.pref-log p { margin: 6px 0; }
+.pref-log summary { padding: 8px 0; cursor: pointer; }
+.pref-log pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; font-size: 12px; }

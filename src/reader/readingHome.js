@@ -1,3 +1,4 @@
+import { observeLog } from './readingLog.js';
 import { msg, textNode, write, attribute, uiLocale, setLocale, refreshLocale } from './readingLocale.js';
 import { openBilling, premiumOffer, accessProblem } from './readingPremium.js';
 import { attachDiscussion } from './readingDiscussion.js';
@@ -34,6 +35,8 @@ const $ = (id) => document.getElementById(id);
 function translationProblem(reply) {
     if (reply.status === 429) return msg('Слишком много запросов. Попробуйте позже.');
     if (reply.status === 504 || ['timeout', 'provider_timeout'].includes(reply.error)) return msg('Не дождались перевода. Попробуйте ещё раз.');
+    if (['provider_response_error', 'provider_empty_response', 'invalid_alignment'].includes(reply.error))
+        return msg('Не удалось разобрать ответ ИИ. Попробуйте перевести ещё раз.');
     if ([502, 503].includes(reply.status)) return msg('Сервис перевода временно недоступен. Попробуйте позже.');
     if (reply.error === 'network') return msg('Не удалось получить перевод. Проверьте соединение.');
     if (reply.result?.status === 'pending') return msg('Перевод ещё готовится.');
@@ -42,6 +45,7 @@ function translationProblem(reply) {
 
 export async function startReading({ command, reader, session, open, home, state, theme, toast }) {
     document.body.classList.add('reading-home');
+    const log = observeLog(reader);
     const account = () => (session.connected ? session.user?.id : null);
     let access = { success: false };
     let accessGeneration = 0;
@@ -388,6 +392,7 @@ export async function startReading({ command, reader, session, open, home, state
     function options() {
         if (!popup('settings')) return;
         renderPreferences(menu, {
+            log,
             favorites, connected: !!account(), user: session.user, manifest: chrome.runtime.getManifest(),
             state, manageLanguages, close, access, retry: refreshAccess, openBilling,
             changeTheme(value) {

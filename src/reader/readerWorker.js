@@ -1,3 +1,4 @@
+import { beginLog } from './readerLog.js';
 import { connectManual } from './readerManual.js';
 import { receiveCalibreSelection } from './calibreSelection.js';
 import { boundedSelectionSnapshot } from './security.js';
@@ -22,9 +23,11 @@ chrome.runtime.onConnect.addListener((port) => {
     port.onMessage.addListener(async (m) => {
         if (handled) return;
         handled = true;
+        let finishLog, trace;
         let reply = { success: false, error: 'invalid_command' };
         try {
             if (validReaderMessage(m, port.sender, chrome.runtime.id)) {
+                finishLog = await beginLog(chrome.storage.local, m.action).catch(() => undefined);
                 reply = await runReaderCommand(
                     {
                         storage: chrome.storage.local,
@@ -34,6 +37,9 @@ chrome.runtime.onConnect.addListener((port) => {
                                 signal: AbortSignal.timeout(['accountPhrase', 'accountTranslation', 'readerDiscussion'].includes(m.action) ? 50000 : 24000),
                                 ...init,
                                 redirect: 'error',
+                            }).then(response => {
+                                if (finishLog) trace = response.headers?.get?.('X-Translation-Id') || trace;
+                                return response;
                             }),
                     },
                     m,
@@ -42,6 +48,7 @@ chrome.runtime.onConnect.addListener((port) => {
         } catch (error) {
             reply = { success: false, error: error?.name === 'TimeoutError' ? 'timeout' : 'network' };
         }
+        if (finishLog) await finishLog(reply, trace).catch(() => {});
         try {
             port.postMessage(reply);
         } catch {

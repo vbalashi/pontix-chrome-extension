@@ -1,3 +1,4 @@
+import { controlLog } from "./readerLog.js";
 import { validActionBinding, validUuid } from './security.js';
 import {
     meaningTranslation,
@@ -26,6 +27,7 @@ const fail = (error) => ({ success: false, error });
 const bounded = (s, max) => typeof s === 'string' && s.trim() && s.length <= max;
 const lang = (s) => typeof s === 'string' && /^[a-z]{2,3}$/.test(s);
 const allowed = {
+    diagnosticLog: ['operation'],
     readerAccess: ['ownerId'],
     basicTranslation: ['text', 'target'],
     accountTranslation: ['text', 'target', 'context', 'ownerId'],
@@ -57,6 +59,8 @@ export function validReaderMessage(m, sender, id) {
         return false;
     const fields = ['version', 'action', 'languageCode', ...allowed[m.action]];
     if (Object.keys(m).some((k) => !fields.includes(k))) return false;
+    if (m.action === 'diagnosticLog')
+        return m.languageCode === undefined && ['start', 'stop', 'clear'].includes(m.operation);
     if (m.action === 'readerAccess') return m.languageCode === undefined && Boolean(bounded(m.ownerId, 128));
     if (m.action === 'readerDiscussion') return validDiscussion(m);
     if (m.action === 'meaningTranslation')
@@ -434,6 +438,7 @@ async function readAccess(params, ownerId) {
 // All windows share this worker. Serialize the read/check/create sequence per account and language.
 const jobs = new Map();
 export async function runReaderCommand(params, m) {
+    if (m.action === 'diagnosticLog') return controlLog(params.storage, m.operation);
     if (m.action === 'readerAccess') return readAccess(params, m.ownerId);
     if (m.action === 'readerDiscussion') return discuss(params, m);
     if (m.action === 'accountPhrase') {

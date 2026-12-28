@@ -6,6 +6,12 @@ const [, , build, scenario] = process.argv;
 const { runReaderCommand, validReaderMessage } = await import(
     pathToFileURL(path.join(build, 'readerService.js'))
 );
+const control = { version: 1, action: 'diagnosticLog', operation: 'start' };
+const panelSender = { id: 'fixture', url: 'chrome-extension://fixture/html/sidebar.html' };
+assert.ok(validReaderMessage(control, panelSender, 'fixture'));
+assert.ok(!validReaderMessage(control, { ...panelSender, url: 'https://example.test/' }, 'fixture'));
+assert.ok(!validReaderMessage({ ...control, text: 'extra' }, panelSender, 'fixture'));
+assert.ok(!validReaderMessage({ ...control, operation: 'read' }, panelSender, 'fixture'));
 const ownerId = randomUUID(),
     entryId = randomUUID(),
     listId = randomUUID();

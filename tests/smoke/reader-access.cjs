@@ -15,6 +15,16 @@ async function check(build, manifest) {
     const noop = () => {};
     window.HTMLElement.prototype.scrollIntoView = noop;
     let display, history;
+    const observers = [];
+    let log;
+    const local = {
+        get: async () => ({ readingHome: { targets }, pontixRequestLog: structuredClone(log) }),
+        set: async value => {
+            log = structuredClone(value.pontixRequestLog);
+            for (const fn of observers) fn({ pontixRequestLog: { newValue: log } }, 'local');
+        },
+    };
+    const { controlLog, beginLog } = await import(pathToFileURL(path.join(build, 'readerLog.js')));
     Object.assign(globalThis, {
         window, document, NodeFilter: window.NodeFilter, Option: window.Option,
         ResizeObserver: class { observe() {} },
@@ -22,7 +32,7 @@ async function check(build, manifest) {
         observePanelSelections: (_, callback, probe, tabs) => { display = callback; history = tabs; },
         chrome: {
             runtime: { getManifest: () => manifest },
-            storage: { local: { get: async () => ({ readingHome: { targets } }) }, onChanged: { addListener: noop } },
+            storage: { local, onChanged: { addListener: fn => observers.push(fn) } },
             tabs: { onActivated: { addListener: noop } },
         },
     });
@@ -56,6 +66,7 @@ async function check(build, manifest) {
     const calls = [];
     let failure, pause;
     async function reader(action, args) {
+        if (action === 'diagnosticLog') return controlLog(local, args.operation);
         if (action === 'readerAccess') return { success: true, result: { ...access } };
         calls.push(action);
         if (action === 'readingLookup') return { success: true, result: { items: [] } };
@@ -139,6 +150,43 @@ async function check(build, manifest) {
         assert.equal(document.querySelector('.pref-account-heading .sense-brand').textContent, '2000nl Free');
         assert.ok(document.querySelector('.pref-about p').textContent.includes(manifest.version));
         assert.equal(document.querySelector('details.pref-about'), null);
+        assert.equal(await beginLog(local, 'accountPhrase'), undefined);
+        assert.equal(document.querySelector('.log-chip').hidden, true);
+        await click('.log-toggle');
+        assert.equal(document.querySelector('.log-chip').hidden, false);
+        const first = await beginLog(local, 'accountPhrase');
+        const second = await beginLog(local, 'readingLookup');
+        const id = 'a1234567-0000-4000-8000-012345678901';
+        await Promise.all([
+            first({ success: false, error: 'provider_response_error', status: 502, text: 'private' }, id),
+            second({ success: true, result: { text: 'private' }, error: 'private' }, 'private'),
+        ]);
+        assert.equal(log.entries.length, 2);
+        assert.equal(JSON.stringify(log).includes('private'), false);
+        const opened = new Promise(done => document.querySelector('.pref-log details').addEventListener('toggle', done, { once: true }));
+        await click('.pref-log summary');
+        await opened;
+        assert.match(document.querySelector('.pref-log pre').textContent, /provider_response_error/);
+        assert.equal(log.entries[0].requestId, id);
+        await click('.pref-back');
+        await click('.log-chip');
+        assert.match(document.querySelector('.pref-log small').textContent, /2 из 500/);
+        const stale = await beginLog(local, 'basicTranslation');
+        await click('.log-clear');
+        await stale({ success: true });
+        assert.equal(log.entries.length, 0);
+        assert.equal(log.enabled, true);
+        log.entries = Array.from({ length: 500 }, (_, at) => ({ at }));
+        await (await beginLog(local, 'accountPhrase'))({ success: true });
+        assert.equal(log.entries.length, 500);
+        assert.equal(log.entries[0].at, 1);
+        const pendingStop = await beginLog(local, 'accountPhrase');
+        await click('.log-toggle');
+        assert.equal(document.querySelector('.log-chip').hidden, true);
+        await click('.log-clear');
+        await pendingStop({ success: true });
+        assert.equal(log.entries.length, 0);
+        assert.equal(log.enabled, false);
         await click('.pref-back');
         await tabReturn(...google);
         await select();
@@ -217,6 +265,16 @@ async function check(build, manifest) {
         assert.equal(document.querySelector('.translation-progress'), null);
         assert.equal(document.querySelectorAll('.translated').length, targets.length);
 
+        failure = { status: 502, error: 'provider_response_error' };
+        await select();
+        await click('#run');
+        expectCalls('accountPhrase');
+        assert.match(document.querySelector('#translations').textContent, /ответ ИИ/);
+        assert.equal(document.querySelectorAll('#translations button').length, 1);
+        failure = null;
+        await click('#translations button');
+        expectCalls('accountPhrase');
+        assert.equal(document.querySelectorAll('.translated').length, targets.length);
         for (failure of [
             { status: 502, error: 'provider_timeout' }, { status: 504 }, { error: 'timeout' },
             { status: 502 }, { status: 503 }, { error: 'network' },
@@ -253,6 +311,7 @@ async function main() {
         for (const [index, build] of builds.entries()) {
             const copy = path.join(temp, index.toString(), path.basename(build));
             fs.cpSync(path.join(build, 'html'), path.join(copy, 'html'), { recursive: true });
+            fs.copyFileSync(path.join(build, 'readerLog.js'), path.join(copy, 'readerLog.js'));
             await check(copy, JSON.parse(fs.readFileSync(path.join(build, 'manifest.json'), 'utf8')));
         }
     } finally {

@@ -1,5 +1,16 @@
 // Interface labels only. Each Russian key has an English and Dutch rendering.
 export const messages = {
+    "Не удалось разобрать ответ ИИ. Попробуйте перевести ещё раз.": ["Couldn’t read the AI response. Try translating again.", "Het AI-antwoord kon niet worden verwerkt. Probeer opnieuw te vertalen."],
+    "Диагностика": ["Diagnostics", "Diagnostiek"],
+    "Идёт запись диагностики": ["Recording diagnostics", "Diagnostiek wordt vastgelegd"],
+    "Запись выключена": ["Recording is off", "Registratie staat uit"],
+    "Записей — {0} из 500": ["{0} of 500 entries", "{0} van 500 vermeldingen"],
+    "Остановить запись": ["Stop recording", "Registratie stoppen"],
+    "Начать запись": ["Start recording", "Registratie starten"],
+    "Очистить журнал": ["Clear log", "Logboek wissen"],
+    "Показать журнал": ["View log", "Logboek bekijken"],
+    "Не удалось изменить журнал. Попробуйте ещё раз.": ["Couldn’t update the log. Try again.", "Het logboek kon niet worden bijgewerkt. Probeer het opnieuw."],
+    "На этом устройстве сохраняются время, тип и результат запроса, длительность и номер запроса, если он есть. Без текста и адресов страниц. Старые записи заменяются новыми.": ["Time, action, result, duration and any request ID stay on this device. No text or page URLs. New entries replace the oldest ones.", "Tijd, actie, resultaat, duur en eventueel aanvraagnummer blijven op dit apparaat. Geen tekst of webadressen. Nieuwe vermeldingen vervangen de oudste."],
     "О расширении": ["About", "Over de extensie"],
     "Pontix · версия {0}": ["Pontix · version {0}", "Pontix · versie {0}"],
     "Адрес почты недоступен": ["Email unavailable", "E-mailadres niet beschikbaar"],

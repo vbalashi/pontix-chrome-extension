@@ -57,6 +57,7 @@ export function renderPreferences(menu, options) {
     const about = el('section', '', 'pref-about');
     about.append(el('span', msg('О расширении')), el('p', msg('Pontix · версия {0}', options.manifest?.version)));
     menu.append(back, el('h2', msg('Настройки')), accountDetails(options), languages, row, themePicker(state, changeTheme), about);
+    if (options.log) menu.append(options.log());
     menu.scrollTop = 0;
     back.focus({ preventScroll: true });
 }
