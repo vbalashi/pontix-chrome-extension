@@ -296,6 +296,12 @@ function saveAction(options, item, draft) {
     return slot;
 }
 
+export function draftAccessNotice(access) {
+    return access === 'premium_required'
+        ? msg('Для подготовки статьи с ИИ нужен 2000nl Premium.')
+        : msg('Подготовка статьи временно недоступна.');
+}
+
 function offerDraft(options, headword, context) {
     const { host, current, ownerId, selection, languageCode, target, reader, readOnly } = options;
     const multi = /\s/u.test(headword);
@@ -312,6 +318,7 @@ function offerDraft(options, headword, context) {
         box.append(el('div', msg('Выделите часть выражения покороче.'), 'sense-notice'));
         return;
     }
+    const access = options.draftAccess?.();
     if (languageCode === 'auto') {
         const source = select({ auto: msg('Уточните язык'), ...languages }, 'auto', msg('Язык оригинала'));
         source.onchange = () => {
@@ -319,6 +326,7 @@ function offerDraft(options, headword, context) {
                 chooseMeaning({ ...options, languageCode: source.value });
         };
         box.append(source);
+        if (access !== 'allowed') box.append(el('div', draftAccessNotice(access), 'sense-notice sense-draft-access'));
         return;
     }
     if (options.dictionaryForm) {
@@ -330,9 +338,8 @@ function offerDraft(options, headword, context) {
     const notice = context !== headword
         ? (multi ? msg('ИИ в 2000nl получит фразу и предложение.') : msg('ИИ в 2000nl получит слово и предложение.'))
         : (multi ? msg('ИИ в 2000nl получит фразу.') : msg('ИИ в 2000nl получит слово.'));
-    box.append(el('div', notice, 'sense-notice'));
     async function prepare() {
-        if (!current()) return;
+        if (!current() || options.draftAccess?.() !== 'allowed') return;
         loading(host, msg('Готовим статью…'));
         const reply = await reader('articleDraft', {
             ownerId,
@@ -344,6 +351,14 @@ function offerDraft(options, headword, context) {
         });
         if (!current()) return;
         if (reply?.error === 'existing_entry') return chooseMeaning(options);
+        if ([401, 403].includes(reply?.status) || reply?.error === '2000nl_session_changed') {
+            options.onDraftDenied(reply);
+            return;
+        }
+        if (reply?.status === 503 || reply?.error === 'access_unavailable') {
+            retry(options, draftAccessNotice(), msg('Повторить'), prepare);
+            return;
+        }
         if (expiredManualInput(selection, reply)) {
             retry(options, msg('Проверьте значение ещё раз.'), msg('Повторить поиск'), () => chooseMeaning(options));
             return;
@@ -370,7 +385,12 @@ function offerDraft(options, headword, context) {
         action?.focus({ preventScroll: true });
         action?.scrollIntoView({ block: 'nearest' });
     }
-    box.append(button(msg('Подготовить статью'), prepare, 'sense-action sense-prepare'));
+    if (access === 'allowed') {
+        box.append(el('div', notice, 'sense-notice'));
+        box.append(button(msg('Подготовить статью'), prepare, 'sense-action sense-prepare'));
+    } else {
+        box.append(el('div', draftAccessNotice(access), 'sense-notice sense-draft-access'));
+    }
     if (options.dictionaryForm) {
         box.append(
             button(msg('Оставить как в тексте'), () => {

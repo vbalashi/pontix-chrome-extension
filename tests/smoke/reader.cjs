@@ -556,7 +556,27 @@ async function run() {
             await waitFor('#open-billing');
             await until('explicit Google consent after downgrade', () => fixture.calls.personal === 14);
             assert.equal(fixture.calls.denials, 1);
-            console.log('PASS Google with account, billing return, access error, retry, downgrade without legacy fallback');
+            await waitFor('.sense-draft-access');
+            assert.ok(await panel.evaluate(`document.querySelector('.sense-draft-access').textContent.includes('2000nl Premium') &&
+                !document.querySelector('.sense-prepare') && document.querySelectorAll('#open-billing').length === 1`));
+            assert.equal(fixture.calls.draft, 0);
+            fixture.calls.denied = false;
+            await panel.evaluate("window.dispatchEvent(new Event('focus'))");
+            await click('run');
+            await waitFor('.sense-prepare');
+            fixture.calls.accessError = true;
+            await clickSelector('.sense-prepare');
+            await waitFor('.sense-retry');
+            assert.ok(await panel.evaluate(`document.querySelector('#dictionary').textContent.includes('временно недоступна') &&
+                !document.querySelector('#open-billing')`));
+            fixture.calls.accessError = false;
+            fixture.calls.free = true;
+            await clickSelector('.sense-retry');
+            await waitFor('#open-billing');
+            assert.ok(await panel.evaluate(`document.querySelector('#status').textContent.includes('Premium') &&
+                !document.querySelector('.sense-prepare, .translated')`));
+            assert.equal(fixture.calls.draft, 0);
+            console.log('PASS Google, billing return, access error, translation and article downgrade without generation');
             return;
         }
         if (process.env.READER_ACCESS_SMOKE) {

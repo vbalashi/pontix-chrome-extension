@@ -167,7 +167,9 @@ export async function prepareArticle(request, m) {
         const reply = await draftTranslation(request, draft, m.target).catch(() =>
             fail('draft_translation_failed'),
         );
-        if (['2000nl_session_changed', 'stale_selection'].includes(reply.error)) return reply;
+        if ([401, 403, 503].includes(reply.status) ||
+            ['2000nl_session_changed', 'stale_selection', 'access_unavailable', 'premium_required'].includes(reply.error))
+            return reply;
         if (reply.success) {
             draft.localizedDraft = reply.result;
             const { label, description, exampleTranslation } = reply.result;

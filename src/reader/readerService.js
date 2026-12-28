@@ -268,7 +268,13 @@ async function apply(params, m) {
         // A newly found form or an existing definition always sends the reader back to the matches.
         if (conflicts(before.result.items, headword)) return fail('existing_entry');
     } else if (!item?.canCollect) return fail('entry_unavailable');
-    if (m.action === 'articleDraft') return prepareArticle(request, m);
+    if (m.action === 'articleDraft') {
+        // A preview can be requested long after the panel first checked access.
+        const access = await readAccess(request, ownerId);
+        if (!access.success) return access;
+        if (access.result.contextTranslation !== 'allowed') return { ...fail('premium_required'), status: 403 };
+        return prepareArticle(request, m);
+    }
     const dest = await destination(request, m);
     if (!dest.success) return dest;
     const listId = dest.result.listId;
@@ -409,20 +415,22 @@ async function readingLookup(params, m) {
     return result;
 }
 
+async function readAccess(params, ownerId) {
+    const reply = await getReaderAccess({ ...params, expectedUserId: ownerId });
+    if (!reply.success) return reply;
+    const { commercialEnabled, contextTranslation, readerDiscussion, aiRepliesRemaining } = reply.result;
+    if (typeof commercialEnabled !== 'boolean' ||
+        !['allowed', 'premium_required'].includes(contextTranslation) ||
+        !['allowed', 'allowance_exhausted'].includes(readerDiscussion) ||
+        !(aiRepliesRemaining === null || (Number.isSafeInteger(aiRepliesRemaining) && aiRepliesRemaining >= 0)) ||
+        (!commercialEnabled && contextTranslation !== 'allowed')) return fail('access_unavailable');
+    return { success: true, result: { commercialEnabled, contextTranslation, readerDiscussion, aiRepliesRemaining } };
+}
+
 // All windows share this worker. Serialize the read/check/create sequence per account and language.
 const jobs = new Map();
 export async function runReaderCommand(params, m) {
-    if (m.action === 'readerAccess') {
-        const reply = await getReaderAccess({ ...params, expectedUserId: m.ownerId });
-        if (!reply.success) return reply;
-        const { commercialEnabled, contextTranslation, readerDiscussion, aiRepliesRemaining } = reply.result;
-        if (typeof commercialEnabled !== 'boolean' ||
-            !['allowed', 'premium_required'].includes(contextTranslation) ||
-            !['allowed', 'allowance_exhausted'].includes(readerDiscussion) ||
-            !(aiRepliesRemaining === null || (Number.isSafeInteger(aiRepliesRemaining) && aiRepliesRemaining >= 0)) ||
-            (!commercialEnabled && contextTranslation !== 'allowed')) return fail('access_unavailable');
-        return { success: true, result: { commercialEnabled, contextTranslation, readerDiscussion, aiRepliesRemaining } };
-    }
+    if (m.action === 'readerAccess') return readAccess(params, m.ownerId);
     if (m.action === 'readerDiscussion') return discuss(params, m);
     if (m.action === 'accountPhrase') {
         const reply = await postPlatformQuery(

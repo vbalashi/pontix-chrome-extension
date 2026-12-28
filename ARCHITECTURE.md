@@ -208,8 +208,10 @@ Chrome storage namespace in the same profile. See the
   Reconstructed expressions never claim a literal page offset. The current
   page binding is a freshness guard. `readerArticles.js` prepares an original
   definition, example and optional translation after a successful empty
-  lookup and separate consent. The worker rechecks for existing forms before
-  creation. If linking fails after creation, retry only collection membership.
+  lookup and separate consent. The worker rechecks the contextual translation
+  entitlement before requesting a new AI draft. A denial on the draft or its
+  translation ends preparation. Existing entries and saving a confirmed draft
+  retain their own rules. The worker rechecks for existing forms before creation. If linking fails after creation, retry only collection membership.
   Adding a meaning never starts learning. `readingHistory.js` resolves IDs
   to articles on demand. Only the open session can display the selected form.
   The standard smoke uses a personalized

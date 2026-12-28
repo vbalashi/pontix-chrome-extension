@@ -1,5 +1,7 @@
 // Interface labels only. Each Russian key has an English and Dutch rendering.
 export const messages = {
+    "Для подготовки статьи с ИИ нужен 2000nl Premium.": ["Creating an entry with AI requires 2000nl Premium.", "Voor een woordenboekartikel met AI heb je 2000nl Premium nodig."],
+    "Подготовка статьи временно недоступна.": ["Entry creation is temporarily unavailable.", "Een artikel maken is tijdelijk niet mogelijk."],
     "Сейчас переводит Google. С Premium ИИ переводит слово с учётом предложения и объясняет его значение.": ["Google translates your selection. With Premium, AI translates the word in context and explains its meaning.", "Google vertaalt je selectie. Met Premium vertaalt AI het woord in de context van de zin en legt de betekenis uit."],
     "Перевод по контексту и толкование включены.": ["Contextual translation and definitions are on.", "Vertaling in context en uitleg zijn ingeschakeld."],
     "Перевод без разбора в 2000nl": ["Translate without analysis in 2000nl", "Vertalen zonder analyse in 2000nl"],

@@ -16,7 +16,7 @@ import {
     loadAligned,
     sentenceSelection,
 } from './readingAccess.js';
-import { chooseMeaning } from './readingLibrary.js';
+import { chooseMeaning, draftAccessNotice } from './readingLibrary.js';
 import { rememberForm, clearForms, showLibrary, showRecord } from './readingHistory.js';
 import {
     offerExpression,
@@ -568,7 +568,7 @@ export async function startReading({ command, reader, session, open, home, state
 
             pendingSave = false;
             renderTranslations();
-            if (!useAI()) panel.after(offer());
+            if (!useAI() && !document.querySelector('.reader-offer')) panel.after(offer());
             if (clause)
                 $('questions').append(
                     button(
@@ -775,6 +775,13 @@ export async function startReading({ command, reader, session, open, home, state
             host: slot,
             ownerId: id,
             reader: manualView?.reader || reader,
+            draftAccess: () => access.result?.contextTranslation,
+            onDraftDenied(reply) {
+                if (accessDenied(reply) && reply.error === 'premium_required') {
+                    panel.after(offer());
+                    toast(msg('Для подготовки статьи с ИИ нужен 2000nl Premium.'));
+                }
+            },
             languageCode,
             target,
             current,
@@ -827,6 +834,8 @@ export async function startReading({ command, reader, session, open, home, state
             resetRecipient();
         } else if (changed && !useAI()) {
             document.querySelector('.reader-offer')?.replaceWith(offer());
+            for (const note of document.querySelectorAll('.sense-draft-access'))
+                write(note, draftAccessNotice(access.result?.contextTranslation));
         } else if (!access.success) {
             toast(accessProblem(access), true);
         }

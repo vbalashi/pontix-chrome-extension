@@ -142,6 +142,12 @@ assert.ok(host.querySelector('.sense-retry') && !host.querySelector('.sense-prep
 queries.length = 0;
 await chooseMeaning({ ...options, selection: { ...options.selection, manual: true } });
 assert.deepEqual(queries, [original.selectedText]);
+for (const state of ['premium_required', undefined, 'allowed']) {
+    await chooseMeaning({ ...options, selection: { ...options.selection, manual: true }, draftAccess: () => state });
+    assert.equal(!!host.querySelector('.sense-prepare'), state === 'allowed');
+    assert.equal(host.textContent.includes('Premium'), state === 'premium_required');
+    assert.equal(host.textContent.includes('временно недоступна'), !state);
+}
 
 const { discussionInput } = await import(pathToFileURL(path.resolve(process.argv[2], 'html/readingDiscussion.js')));
 assert.deepEqual(discussionInput({ selectedText: 'ja ja', sentence: '📚 ja ja!' }, 1),

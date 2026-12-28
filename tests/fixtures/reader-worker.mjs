@@ -393,6 +393,8 @@ switch (scenario) {
             ...params,
             fetchImpl: async (url, init) => {
                 const body = init.body && JSON.parse(init.body);
+                if (url.endsWith('/reader-access')) return response({ commercialEnabled: true,
+                    contextTranslation: 'allowed', readerDiscussion: 'allowed', aiRepliesRemaining: null });
                 if (url.endsWith('/generated-entry/draft')) {
                     assert.deepEqual(body, {
                         clickedForm: 'huis',
@@ -447,6 +449,30 @@ switch (scenario) {
                 return params.fetchImpl(url, init);
             },
         };
+        const denied = async (path, status) => {
+            const error = status === 403 ? 'premium_required' : 'access_unavailable';
+            const restricted = await runReaderCommand({
+                ...articleParams,
+                fetchImpl: async (url, init) => {
+                    if (url.endsWith(path)) {
+                        if (path === '/reader-access' && status === 403)
+                            return response({ commercialEnabled: true, contextTranslation: 'premium_required',
+                                readerDiscussion: 'allowed', aiRepliesRemaining: 2 });
+                        return response({ error }, status);
+                    }
+                    return articleParams.fetchImpl(url, init);
+                },
+            }, article);
+            assert.deepEqual(restricted, { success: false, error, status });
+        };
+        for (const status of [403, 503]) {
+            await denied('/reader-access', status);
+            await denied('/generated-entry/draft', status);
+        }
+        assert.equal(draftCalls, 0);
+        for (const status of [403, 503]) await denied('/translation', status);
+        assert.equal(draftCalls, 2);
+        draftCalls = 0;
         const preview = await runReaderCommand(articleParams, article);
         assert.ok(preview.success);
         assert.equal(draftCalls, 1);
