@@ -5,12 +5,18 @@ Apply the architecture and privacy boundaries to each target.
 
 ## Repo Map
 
-- `src/manifest/manifest.json`: source manifest. `build/manifest.json` is
-  generated.
+- `src/reader/identity.json` owns the current Chrome version. `build-reader.cjs`
+  builds Store and Reader from `src/reader/`, shared scripts and the base
+  `src/manifest/manifest.json`. The latter also serves the legacy 1.x build.
+- `src/reader/readerWorker.js` and `readerService.js` own current Reader
+  commands. `src/reader/readingHome.js` owns the current reading panel.
+- [Private Chrome releases](browsers/chrome/README.md) defines local ZIPs,
+  stable paths and the separate Chrome reload step. Never mix credentials,
+  IDs, staging and production. Keep `releases/` and stable builds local.
 - `src/scripts/content.js`: page-observation content script. It must not receive
   tokens, provider API keys, passwords, or arbitrary platform commands.
 - `src/scripts/background.js`: service worker and trusted network boundary.
-- `src/scripts/sidebar.js`: side panel UI and explicit learner/user intent.
+- `src/scripts/sidebar.js`: legacy side panel UI and explicit learner/user intent.
 - `src/scripts/supabase-client.template.js`: generated Supabase client template.
 - `.build/` and `build/`: generated output, not source of truth.
 - `docs/`: policy, privacy, and setup notes.
@@ -66,7 +72,7 @@ contracts for messages and source binding.
   API keys, or full request/response objects.
 - Store secrets only in trusted local extension storage. Never place provider
   keys, 2000NL tokens, or passwords in `chrome.storage.sync`.
-- Keep Pontix Supabase auth separate from future 2000NL Connect auth.
+- Keep legacy Pontix Supabase auth separate from 2000NL Connect auth.
 - Add or update tests when changing message validation, storage lifecycle,
   manifest permissions, or token attachment rules.
 - When decomposing broad but working extension code, first add tests or smoke
@@ -81,6 +87,9 @@ Run:
 ```bash
 npm test -- --runInBand
 npm run package
+npm run package:reader
+npm run test:access
+npm run test:release
 ```
 
 For narrow JS syntax checks during extension work:

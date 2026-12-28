@@ -1,138 +1,37 @@
-# 🚀 Development Setup Guide
+# Develop Pontix for Chrome
 
-This guide helps you set up the Chrome extension project on a new machine after syncing via Syncthing.
+Use Git, Node.js 18.18 or later with npm, and Python 3.9 or later for the
+release tools. Run these commands from the Pontix repository root.
 
-## ✅ Prerequisites
-
-1. **Node.js** (v14 or higher)
-   ```bash
-   # Check version
-   node --version
-   npm --version
-   ```
-
-2. **Chrome/Chromium browser** for testing
-
-## 🔧 Initial Setup
-
-### 1. Install Dependencies
-```bash
-# Navigate to project directory
-cd Pontix
-
-# Install all dependencies from package.json
+```sh
 npm ci
-```
-
-### 2. Environment Configuration
-```bash
-# Copy environment template
-cp .env.example .env
-
-# Edit .env with your Supabase credentials
-nano .env  # or use your preferred editor
-```
-
-### 3. Build the Extension
-```bash
-# Build Supabase client
-npm run build
-
-# Package the extension
+npm test -- --runInBand
 npm run package
+npm run package:reader
+npm run test:access
+npm run test:release
 ```
 
-## 📁 What Gets Synced vs Generated
+The two local builds land in `.build/reader-store/` and `.build/reader/`.
+The access tests simulate the panel offline with synthetic accounts. The
+release suite tests ZIP bytes, both environments, update protection and
+rollback copies in temporary directories. The optional `npm run check:connect`
+checks public production registration metadata over HTTPS without a session.
 
-### ✅ Synced Files (Source Code)
-- `src/` - All source code
-- `package.json` and `package-lock.json` - Dependency definitions and locked versions
-- `docs/` - Documentation
-- `icons/` - Extension icons
-- `README.md`, `SECURITY.md` - Project docs
-- Build scripts: `build-*.js`, `*.sh`
+Use the [Chrome release guide](browsers/chrome/README.md) to create and check
+versioned artifacts and prepare the stable folder for a particular identity.
+Neither Chrome target needs an environment file or a cloud-sync account.
+`npm run clean` removes only disposable package output. Keep `releases/`,
+`browsers/chrome/build/`, `.build/`, worktrees, dependencies and machine-specific
+configuration out of Git and file synchronization.
 
-### 🚫 NOT Synced (Generated/Machine-Specific)
-- `node_modules/` - **NEVER sync this!** (Use `npm ci`)
-- `build/`, `.build/`, `dist/` - Build outputs
-- `.env` - Environment variables (machine-specific)
-- IDE files (`.vscode/`, `.cursor/`, etc.)
-- OS files (`.DS_Store`, `Thumbs.db`)
+## Legacy regression tests
 
-## 🛠️ Development Workflow
-
-```bash
-# Clean build
-npm run clean
-
-# Development build
-npm run dev
-
-# Test the extension
-# Load unpacked extension from build/ folder in Chrome
-
-# Create distribution package
-npm run package
-```
-
-## 🔍 Troubleshooting
-
-### Dependencies Issues
-```bash
-# Clear npm cache
-npm cache clean --force
-
-# Delete node_modules and reinstall
-rm -rf node_modules/
-npm ci
-```
-
-### Build Issues
-```bash
-# Clean all build artifacts
-npm run clean
-
-# Rebuild everything
-npm run dev
-```
-
-### Permissions Issues (Linux/Mac)
-```bash
-# Make build scripts executable
-chmod +x build-extension.sh
-chmod +x test-build.sh
-```
-
-## 📦 Project Structure
-
-```
-Pontix/
-├── src/                    # 🔄 Source code (synced)
-│   ├── html/              # Extension pages
-│   ├── scripts/           # JavaScript files
-│   ├── styles/            # CSS files
-│   └── manifest/          # Extension manifest
-├── docs/                  # 🔄 Documentation (synced)
-├── icons/                 # 🔄 Extension icons (synced)
-├── package.json           # 🔄 Dependencies (synced)
-├── build-*.js             # 🔄 Build scripts (synced)
-├── node_modules/          # ❌ Dependencies (NOT synced)
-├── build/                 # ❌ Build output (NOT synced)
-├── .env                   # ❌ Environment (NOT synced)
-└── dist/                  # ❌ Packages (NOT synced)
-```
-
-## 🔒 Security Notes
-
-- Never commit `.env` files
-- API keys should be in `.env` only
-- Use different Supabase projects for dev/prod
-- Test in Chrome incognito mode
-
-## 🤝 Team Development
-
-1. **Sync only source code** via Syncthing
-2. **Each developer runs** `npm ci` locally
-3. **Share environment templates** (`.env.example`)
-4. **Coordinate build script changes** in `package.json`
-5. **Test builds independently** on each machine 
+The 1.x panel, template and tests remain available for compatibility checks.
+Run `bash test-build.sh` in an isolated checkout to exercise the old package
+with dummy configuration. Its output is `.build/legacy/`. The legacy path
+uses the primary ID. Keep it out of an existing Chrome installation.
+See [legacy configuration](docs/supabase_setup.md) and the
+[isolated smoke checklist](docs/2000nl-smoke-checklist.md). Older root
+`build/` and `dist/` folders may hold previous outputs. Current release
+commands never consume or replace them.

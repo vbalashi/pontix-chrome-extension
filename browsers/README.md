@@ -2,7 +2,7 @@
 
 | Browser | Source placement | Local build output | Status |
 | --- | --- | --- | --- |
-| Chrome | [`src/`](../src/), with the manifest in [`src/manifest/`](../src/manifest/) | `build/` | Existing target |
+| [Chrome](chrome/README.md) | [Reader](../src/reader/) and [shared scripts](../src/scripts/) | `releases/chrome/` and `browsers/chrome/build/` | Private manual releases |
 | Firefox | [`browsers/firefox/`](firefox/README.md) | `dist/firefox/` | Planned |
 | Safari | [`browsers/safari/`](safari/README.md) | `dist/safari/` | Possible future target |
 

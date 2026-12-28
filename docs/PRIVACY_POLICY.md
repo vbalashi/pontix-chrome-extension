@@ -1,3 +1,5 @@
+> Historical 1.x document. For the current private Chrome packages and data flow, see the [Chrome release guide](../browsers/chrome/README.md).
+
 # Chrome Translator Extension - Privacy Policy
 
 **Last Updated**: [Insert Date]

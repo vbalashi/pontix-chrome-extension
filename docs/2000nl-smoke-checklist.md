@@ -2,9 +2,17 @@
 
 Use this checklist before closing the Pontix web/text/ebook provenance issue.
 
-## Isolated Chrome check
+## Current private release
 
-From the repository root, build the extension with `npm run package`. With
+Follow the [release checks](../browsers/chrome/README.md) and run
+`npm run check:connect` for both registered production callbacks.
+The [Reader scenarios](../ARCHITECTURE.md#chrome-reader-and-private-releases)
+cover the current panel and access changes. The steps below describe
+the original client and companion smoke tests only.
+
+## Isolated legacy Chrome check
+
+From the repository root, build the extension with `bash test-build.sh`. With
 Node 22 or newer, OpenSSL, Chrome for Testing, and `playwright-core` available
 to Node, run:
 
@@ -23,7 +31,7 @@ The following checks cover an installation against a registered live client.
 ## Reader preview in the same Chrome profile
 
 Build the standard target with fixture credentials, then run `npm run package:reader`
-and `READER_COMPANION_BUILD=build node tests/smoke/reader.cjs`. The test checks
+and `READER_COMPANION_BUILD=.build/legacy node tests/smoke/reader.cjs`. The test checks
 both workers and isolated storage in a temporary profile. The Reader authorize,
 token and revoke requests must use `pontix_chrome_reader_test` and the redirect
 must be `https://odbdniaogfjdkaalmomnjmlnpphhcnad.chromiumapp.org/`.
@@ -33,7 +41,7 @@ and the other callback rejected. No learner grant is needed for this check.
 
 ## Standard target prerequisites
 
-- Pontix is loaded from the generated `build/` directory.
+- Pontix is loaded from the generated `.build/legacy/` directory.
 - The shipped build requests the active 2000NL Connected Client `pontix_chrome`. The manifest contains the public key for the Pontix Chrome Web Store item, so unpacked builds also use extension ID `ofmhmmhipihfilncknbacapjhdfhjnhn`. Verify this ID in Chrome before approving access.
 - The registration includes:
   - redirect URI from `chrome.identity.getRedirectURL()`;

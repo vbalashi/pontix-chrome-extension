@@ -157,7 +157,7 @@ Pontix should call 2000NL directly from its service worker using its own
 Connected Client. It must not proxy through AudioFilms and must not reuse the
 AudioFilms client id, token storage, or source-specific provenance builder.
 
-## Chrome Reader preview
+## Chrome Reader and private releases
 
 Use `https://app.2000nl.app` for the application, Connect and Platform.
 Reader 2.0.1 is the last build with the previous origin. Keep the unpacked
@@ -169,15 +169,19 @@ in the isolated checkout without overwriting an active installation.
 `npm run package:reader` uses `build-reader.cjs` to build a standalone, allowlisted
 MV3 tree under `.build/reader/`. The public manifest key in `src/reader/identity.json`
 pins the unpacked Reader ID to `odbdniaogfjdkaalmomnjmlnpphhcnad`. The packer
-binds its Connect client to `pontix_chrome_reader_test`. The opt-in `node build-reader.cjs --store` writes a separate candidate under
+binds its Connect client to `pontix_chrome_reader_test`. The default `npm run package` runs `node build-reader.cjs --store` under
 `.build/reader-store/`. It binds the existing store identity to `pontix_chrome`,
 limits connections to Google and 2000nl, and always opens the current reading panel.
 Legacy translator profiles and local keys remain in Chrome. This target does not
 expose the former sync UI. Test installation and upgrade in a disposable profile only.
 Run the access smoke with `READER_STORE_SMOKE=1` for this target.
-The standard Extension continues to use `pontix_chrome`. Each has its own PKCE callback, consent and
-Chrome storage namespace in the same profile. See the
-[installation and usage notes](docs/reader-test.md).
+Store and Reader have independent PKCE callbacks, consent and storage.
+The legacy 1.x target shares the primary ID. Its disposable output is
+`.build/legacy/`. Do not load it over Store. The [release procedure](browsers/chrome/README.md)
+builds both production and staging from tracked inputs. Staging rewrites the
+worker URL, Connect session and pending keys, origins and billing URL. Use a
+separate test profile because switching environments does not change the ID.
+See the [installation and usage notes](docs/reader-test.md).
 
 - `src/reader/readerWorker.js` loads the shared background worker. Its one-shot
   panel port validates the extension URL, command, language, account and payload
@@ -262,5 +266,5 @@ Chrome storage namespace in the same profile. See the
   `node tests/smoke/reader.cjs` with Chrome for Testing in `CHROME_BINARY`,
   Node 22+, OpenSSL and playwright-core on NODE_PATH. Smoke fixtures run in
   an isolated profile with external routing blocked. To verify both builds
-  together, set `READER_COMPANION_BUILD=build` for the Reader smoke after
-  preparing the standard package with local fixture settings.
+  together, set `READER_COMPANION_BUILD=.build/legacy` for the Reader smoke after
+  preparing the legacy package with local fixture settings.
