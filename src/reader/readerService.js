@@ -17,7 +17,7 @@ import {
 } from './platformClient.js';
 import { collectionCommands } from './panelCollectionClient.js';
 import { panelCardCommands } from './panelCardClient.js';
-import { analyzePhrase, validPhrase, parseAccountPhrase } from './phraseAnalysis.js';
+import { analyzePhrase, validPhrase, parseAccountPhrase, maxAlignmentWords } from './phraseAnalysis.js';
 import { providers, translatePersonal } from './readerProviders.js';
 
 import { discuss, validDiscussion } from './readerDiscussion.js';
@@ -432,7 +432,10 @@ async function readAccess(params, ownerId) {
         !['allowed', 'allowance_exhausted'].includes(readerDiscussion) ||
         !(aiRepliesRemaining === null || (Number.isSafeInteger(aiRepliesRemaining) && aiRepliesRemaining >= 0)) ||
         (!commercialEnabled && contextTranslation !== 'allowed')) return fail('access_unavailable');
-    return { success: true, result: { commercialEnabled, contextTranslation, readerDiscussion, aiRepliesRemaining } };
+    const limit = reply.result.alignmentWordLimit;
+    const result = { commercialEnabled, contextTranslation, readerDiscussion, aiRepliesRemaining };
+    if (Number.isSafeInteger(limit) && limit >= 1 && limit <= maxAlignmentWords) result.alignmentWordLimit = limit;
+    return { success: true, result };
 }
 
 // All windows share this worker. Serialize the read/check/create sequence per account and language.

@@ -18,6 +18,7 @@ import {
     maxReaderTargets,
     readingLanguages,
     sentenceSelection,
+    wordCount, legacyAlignmentLimit,
 } from './readingAccess.js';
 import { chooseMeaning, draftAccessNotice } from './readingLibrary.js';
 import { rememberForm, clearForms, showLibrary, showRecord } from './readingHistory.js';
@@ -33,6 +34,7 @@ import {
 const $ = (id) => document.getElementById(id);
 // A second format cannot resolve a delayed or failed provider request.
 function translationProblem(reply) {
+    if (reply.error === 'reader_alignment_limit') return msg('Лимит подсветки изменился. Выберите текст заново.');
     if (reply.status === 429) return msg('Слишком много запросов. Попробуйте позже.');
     if (reply.status === 504 || ['timeout', 'provider_timeout'].includes(reply.error)) return msg('Не дождались перевода. Попробуйте ещё раз.');
     if (['provider_response_error', 'provider_empty_response', 'invalid_alignment'].includes(reply.error))
@@ -50,6 +52,7 @@ export async function startReading({ command, reader, session, open, home, state
     let access = { success: false };
     let accessGeneration = 0;
     const useAI = () => !!account() && access.success && access.result.contextTranslation === 'allowed';
+    const alignmentLimit = () => access.result?.alignmentWordLimit ?? legacyAlignmentLimit;
     const grants = new Set();
     const informed = new Set();
     const tabs = tabTranslations();
@@ -170,7 +173,9 @@ export async function startReading({ command, reader, session, open, home, state
             toast(msg('Не удалось открыть запись.'), true),
         );
     }
-    panel.after(actions);
+    const limitNote = el('small', '', 'alignment-limit');
+    limitNote.hidden = true;
+    panel.after(limitNote, actions);
     details.before($('questions'));
     panel.setAttribute('aria-live', 'polite');
     const menu = el('div', '', 'reading-menu');
@@ -392,7 +397,7 @@ export async function startReading({ command, reader, session, open, home, state
     function options() {
         if (!popup('settings')) return;
         renderPreferences(menu, {
-            log,
+            log, alignmentWordLimit: useAI() ? alignmentLimit() : null,
             favorites, connected: !!account(), user: session.user, manifest: chrome.runtime.getManifest(),
             state, manageLanguages, close, access, retry: refreshAccess, openBilling,
             changeTheme(value) {
@@ -480,7 +485,7 @@ export async function startReading({ command, reader, session, open, home, state
         // Keep only these two views until the page selection or account changes.
         const previous = snapshot();
         const next = alternate || {
-            selection: sentenceSelection(selection, aligned?.source || $('selection').lang),
+            selection: sentenceSelection(selection, aligned?.source || $('selection').lang, alignmentLimit()),
             permitted: true,
         };
         alternate = previous;
@@ -521,7 +526,9 @@ export async function startReading({ command, reader, session, open, home, state
         chats = view?.chats || new Map();
         aligned = view?.aligned;
         child = view?.child;
-        plainMode = view?.plainMode || selection.plainOnly;
+        limitNote.hidden = true;
+        const overLimit = useAI() && wordCount(selection.selectedText || '') > alignmentLimit();
+        plainMode = view?.plainMode || selection.plainOnly || overLimit;
         plainResults = view?.plainResults || new Map();
         document.body.dataset.connected = String(!!account());
         const rev = ++revision;
@@ -546,7 +553,7 @@ export async function startReading({ command, reader, session, open, home, state
         $('active').hidden = !text;
         if (!text) {
             $('empty').append(
-                el('h2', selection.error ? msg('Выделите до 25 слов') : msg('Выделите слово или фразу')),
+                el('h2', selection.error ? msg('Выделите до 2 000 знаков') : msg('Выделите слово или фразу')),
                 button(msg('Вставить текст'), paste, 'soft', 'empty-paste'),
             );
             return;
@@ -588,7 +595,7 @@ export async function startReading({ command, reader, session, open, home, state
                         'expand-clause',
                     ),
                 );
-            if (selection.manual && connected) {
+            if (selection.manual && connected && text.split(/\s+/u).length <= 25) {
                 const lookup = button(
                     msg('Найти в словаре 2000nl'),
                     () => {
@@ -856,11 +863,17 @@ export async function startReading({ command, reader, session, open, home, state
         if (busy || !account()) return;
         const previous = access;
         const wasAI = useAI();
+        const previousLimit = alignmentLimit();
         if (!(await readAccess())) return;
         const wasSettings = !menu.hidden && menu.dataset.name === 'settings';
-        const changed = previous.result?.contextTranslation !== access.result?.contextTranslation ||
+        const changed = previousLimit !== alignmentLimit() || previous.result?.contextTranslation !== access.result?.contextTranslation ||
             previous.result?.commercialEnabled !== access.result?.commercialEnabled || previous.status !== access.status;
-        if (wasAI !== useAI()) {
+        if (wasAI && useAI() && previousLimit !== alignmentLimit()) {
+            tabs.clear();
+            resetViews();
+            selection = { ...selection, restored: true };
+            display();
+        } else if (wasAI !== useAI()) {
             resetRecipient();
         } else if (changed && !useAI()) {
             document.querySelector('.reader-offer')?.replaceWith(offer());
@@ -921,6 +934,10 @@ export async function startReading({ command, reader, session, open, home, state
             actions.replaceChildren();
             const reply = await loadAligned({ reader, selection: input, ownerId, targets: missing, current }).finally(finish);
             if (!reply || !current() || accessDenied(reply)) return;
+            if (reply.error === 'reader_alignment_limit') {
+                await refreshAccess();
+                if (!current()) return;
+            }
             if (reply.success && reply.result.translatedText) {
                 plainResults.set(reply.result.target, reply);
                 renderTranslations(true);
@@ -1060,6 +1077,10 @@ export async function startReading({ command, reader, session, open, home, state
                 translated.lang = target;
                 translated.dir = 'auto';
                 body.replaceChildren(translated);
+                if (useAI() && wordCount(input.selectedText) > alignmentLimit()) {
+                    write(limitNote, msg('Подсветка доступна для фрагментов до {0} слов', alignmentLimit()));
+                    limitNote.hidden = false;
+                }
                 updateNotes();
             }
             load();

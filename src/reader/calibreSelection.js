@@ -30,7 +30,6 @@ export function validCalibreSelection(sender, id, m) {
         m.tooLong === false &&
         !!m.selectedText.trim() &&
         m.selectedText.length <= 2000 &&
-        m.selectedText.split(/\s+/).length <= 25 &&
         m.sentence.length <= 4000 &&
         m.sentence.slice(m.start, m.start + m.selectedText.length) === m.selectedText
     );

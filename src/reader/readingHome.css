@@ -704,3 +704,10 @@
 @keyframes translation-flow {
     45%, 55% { background-position: 0% 50%; }
 }
+.alignment-limit {
+    display: block;
+    font-size: 12px;
+    line-height: 1.4;
+    margin: 8px 0 4px;
+    color: var(--muted);
+}

@@ -167,8 +167,7 @@ export function clauseSelection(input) {
         !clause.startsWith(fragment) ||
         clause.length <= fragment.trim().length ||
         clause.length > 300 ||
-        !/\p{L}/u.test(clause.slice(fragment.length)) ||
-        clause.split(/\s+/u).length > 25
+        !/\p{L}/u.test(clause.slice(fragment.length))
     )
         return null;
     return { ...input, selectedText: clause, readingOffset: offset, originalText: text };

@@ -86,7 +86,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
     queueSelection(async () => {
         const raw = info.selectionText.trim();
-        const tooLong = raw.length > 2000 || raw.split(/\s+/).length > 25;
+        const tooLong = raw.length > 2000;
         const snapshot = boundedSelectionSnapshot(
             { selectedText: tooLong ? '' : raw, error: tooLong ? 'Selection too long' : '' },
             { tab: { id: tab.id }, frameId: 0 },

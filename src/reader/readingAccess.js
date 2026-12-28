@@ -106,19 +106,22 @@ async function poll(reader, action, args, current) {
     return null;
 }
 
+// Production versions predating capability negotiation accept up to 25 words.
+export const legacyAlignmentLimit = 25;
+export const wordCount = text => (text.match(/[\p{L}\p{M}\p{N}]+(?:['’\-][\p{L}\p{M}\p{N}]+)*/gu) || []).length;
+
 // A sentence is a new, explicit translation scope, never a new page selection.
-export function sentenceSelection(selection, sentenceHint) {
+export function sentenceSelection(selection, sentenceHint, limit = legacyAlignmentLimit) {
     const text = selection.sentence?.trim();
     if (!text || text.length > 2000 || !text.includes(selection.selectedText)) return null;
-    const words = (value) => value.match(/[\p{L}\p{M}\p{N}]+(?:['’\-][\p{L}\p{M}\p{N}]+)*/gu) || [];
-    const count = words(text).length;
-    if (count <= words(selection.selectedText).length) return null;
+    const count = wordCount(text);
+    if (count <= wordCount(selection.selectedText)) return null;
     return {
         ...selection,
         languageCode: undefined,
         sentenceHint: sentenceHint || selection.languageCode,
         selectedText: text,
         sentence: text,
-        plainOnly: count > 25,
+        plainOnly: count > limit,
     };
 }

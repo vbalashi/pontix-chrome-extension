@@ -43,11 +43,10 @@ if (window.translatorExtensionLoaded) {
         console.log("🚀 Initializing Pontix content script...");
 
         try {
-            loadExtensionSettings();
+            if (!globalThis.PontixFrames) loadExtensionSettings();
             setupSelectionHandlers();
             globalThis.PontixFrames?.observe(document, (doc, capture, languageCode) => {
-                if (capture.selectedText.length > PontixReadingContext.MAX_SELECTION ||
-                    capture.selectedText.split(/\s+/).length > maxWordCount) {
+                if (capture.selectedText.length > PontixReadingContext.MAX_SELECTION) {
                     sendToSidePanel('', '', 'Selection too long');
                     return;
                 }
@@ -301,9 +300,9 @@ if (window.translatorExtensionLoaded) {
             selectedText = capture.selectedText;
             lastProcessedTime = currentTime;
 
-            // Check word count limit
+            // Reader applies the account-specific alignment limit in the trusted panel.
             const wordCount = selectedText.split(/\s+/).length;
-            if (wordCount > maxWordCount) {
+            if (!globalThis.PontixFrames && wordCount > maxWordCount) {
                 console.log(`⚠️ Selection exceeds word limit: ${wordCount}/${maxWordCount} words`);
                 sendToSidePanel("", "", `Selection too long (${wordCount}/${maxWordCount} words)`);
                 return;

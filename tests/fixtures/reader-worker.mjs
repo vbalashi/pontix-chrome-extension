@@ -193,7 +193,7 @@ switch (scenario) {
             readerDiscussion: 'allowance_exhausted', aiRepliesRemaining: 0 };
         assert.ok(!(await request(free, 200, { ...input, ownerId: randomUUID() })).success);
         assert.equal(calls, 0);
-        for (const data of [free, { ...free, contextTranslation: 'allowed', readerDiscussion: 'allowed', aiRepliesRemaining: 2 },
+        for (const data of [free, { ...free, alignmentWordLimit: 60 }, { ...free, alignmentWordLimit: 100 }, { ...free, contextTranslation: 'allowed', readerDiscussion: 'allowed', aiRepliesRemaining: 2 },
             { commercialEnabled: false, contextTranslation: 'allowed', readerDiscussion: 'allowed', aiRepliesRemaining: null }]) {
             assert.deepEqual(await request({ ...data, extra: true }), { success: true, result: data });
         }
@@ -915,6 +915,10 @@ switch (scenario) {
         const rich = { version: 1, action: 'accountPhrase', ownerId, ...input, targets: saved.targets };
         assert.ok(!isValid({ ...rich, targets: five }));
         assert.ok(isValid(rich));
+        for (const n of [26, 60, 100, 101]) {
+            const text = Array(n).fill('test').join(' ');
+            assert.equal(isValid({ ...rich, start: 0, text, context: text }), n <= 100);
+        }
         for (const patch of [
             { ownerId: '' },
             { languageCode: 'nl' },

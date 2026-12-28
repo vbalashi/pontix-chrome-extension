@@ -3,7 +3,7 @@ import { locales, msg, uiLocale } from './readingLocale.js';
 import { themePicker } from './readingControls.js';
 import { accessProblem } from './readingPremium.js';
 
-function accountDetails({ connected, user, manifest, access, signIn, signOut, openBilling, retry }) {
+function accountDetails({ connected, user, manifest, access, signIn, signOut, openBilling, retry, alignmentWordLimit }) {
     const section = el('section', '', 'pref-account');
     const heading = el('div', '', 'pref-account-heading');
     const brand = el('span', '2000', 'sense-brand');
@@ -27,6 +27,7 @@ function accountDetails({ connected, user, manifest, access, signIn, signOut, op
         section.append(el('p', accessProblem(access)), button(msg('Проверить ещё раз'), retry, 'pref-retry'));
     } else if (access.result.contextTranslation === 'allowed') {
         if (access.result.commercialEnabled) brand.append(' Premium');
+        if (alignmentWordLimit) section.append(el('small', msg('Подсветка · до {0} слов', alignmentWordLimit), 'pref-server'));
     } else {
         brand.append(' Free');
         section.append(

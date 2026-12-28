@@ -31,6 +31,7 @@ const rules = [
 const tokens = (s) =>
     Array.from(s.matchAll(/[\p{L}\p{M}\p{N}]+(?:['’\-][\p{L}\p{M}\p{N}]+)*/gu), (m) => m[0]);
 const bounded = (s, n) => typeof s === 'string' && s.length <= n && !!s.trim();
+export const maxAlignmentWords = 100;
 export function validPhrase(m) {
     if (!bounded(m?.text, 2000) || !bounded(m.context, 4000)) return false;
     const count = tokens(m.text).length;
@@ -44,7 +45,7 @@ export function validPhrase(m) {
         m.targets.every((t) => typeof t === 'string' && /^[a-z]{2,3}$/.test(t)) &&
         new Set(m.targets).size === m.targets.length &&
         count > 0 &&
-        count <= 25
+        count <= (m.action === 'accountPhrase' ? maxAlignmentWords : 25)
     );
 }
 function decode(content, request, wordCount = tokens(request.text).length) {

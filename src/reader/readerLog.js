@@ -23,7 +23,7 @@ export async function controlLog(storage, operation) {
 
 const reasons = new Set(['provider_response_error', 'provider_empty_response', 'provider_timeout',
     'timeout', 'network', 'premium_required', 'invalid_alignment', 'access_unavailable',
-    'provider_network_error', 'provider_http_error', 'provider_work_unavailable']);
+    'reader_alignment_limit', 'provider_network_error', 'provider_http_error', 'provider_work_unavailable']);
 const actions = new Set(['readerAccess', 'basicTranslation', 'accountTranslation', 'accountPhrase',
     'readingLookup', 'readerDiscussion', 'meaningTranslation', 'articleDraft', 'phrase', 'translate']);
 

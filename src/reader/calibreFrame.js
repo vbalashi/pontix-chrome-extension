@@ -77,7 +77,7 @@
         currentId = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) =>
             n.toString(16).padStart(8, '0'),
         ).join('');
-        const tooLong = result.selectedText.length > 2000 || result.selectedText.split(/\s+/).length > 25;
+        const tooLong = result.selectedText.length > 2000;
         const { selectedText, sentence, locator } = result;
         const offset =
             locator.containerText === sentence ? locator.rangeStart : sentence.indexOf(selectedText);

@@ -26,7 +26,7 @@ async function check(build, manifest) {
     };
     const { controlLog, beginLog } = await import(pathToFileURL(path.join(build, 'readerLog.js')));
     Object.assign(globalThis, {
-        window, document, NodeFilter: window.NodeFilter, Option: window.Option,
+        window, document, innerWidth: 350, innerHeight: 700, NodeFilter: window.NodeFilter, Option: window.Option,
         ResizeObserver: class { observe() {} },
         fetch: () => assert.fail('Unexpected network request'),
         observePanelSelections: (_, callback, probe, tabs) => { display = callback; history = tabs; },
@@ -70,6 +70,7 @@ async function check(build, manifest) {
         if (action === 'readerAccess') return { success: true, result: { ...access } };
         calls.push(action);
         if (action === 'readingLookup') return { success: true, result: { items: [] } };
+        if (action === 'accountTranslation') return { success: true, result: { translatedText: 'plain' } };
         if (action === 'basicTranslation') {
             assert.deepEqual(Object.keys(args).sort(), ['languageCode', 'target', 'text']);
             return { success: true, result: { translatedText: 'test' } };
@@ -78,8 +79,9 @@ async function check(build, manifest) {
         assert.deepEqual(args.targets, targets);
         if (pause) await pause;
         if (failure) return { success: false, ...failure };
+        const words = args.text.split(' ');
         const translations = targets.map(target => ({
-            target, segments: [{ text: 'test', ids: [0] }], glosses: ['test'], note: '',
+            target, segments: words.map((_, i) => ({ text: 'test ', ids: [i] })), glosses: words, note: '',
         }));
         return { success: true, result: { source: 'nl', translations, discussion: true } };
     }
@@ -230,6 +232,41 @@ async function check(build, manifest) {
         assert.equal(document.querySelector('.ask-toggle'), null);
 
         await tabReturn('accountPhrase');
+        // Real rendering and hover wiring after opening the full sentence.
+        for (const [limit, n, expand] of [[undefined, 26, true], [60, 37, true], [60, 60, false],
+            [60, 61, true], [100, 100, true], [100, 101, false], [25, 26, false]]) {
+            display({});
+            access.alignmentWordLimit = limit;
+            window.dispatchEvent(new window.Event('focus'));
+            await settle();
+            const sentence = Array(n).fill('huis').join(' ');
+            display({ selectedText: expand ? 'huis huis huis' : sentence, sentence, languageCode: 'nl', url: page.url });
+            await settle();
+            await click('#run');
+            if (expand) {
+                expectCalls('accountPhrase');
+                await click('#sentence-toggle');
+            }
+            const aligned = n <= (limit ?? 25);
+            const note = document.querySelector('.alignment-limit');
+            assert.equal(note.hidden, aligned);
+            if (aligned) {
+                expectCalls('accountPhrase');
+                const word = document.querySelector('#selection [data-ids="' + (n - 1) + '"]');
+                word.onmouseenter();
+                assert.equal(document.querySelectorAll('.translated .chosen').length, targets.length);
+                word.onmouseleave();
+            } else {
+                expectCalls(...targets.map(() => 'accountTranslation'));
+                assert.ok(note.textContent.includes(String(limit ?? 25)));
+                assert.equal(document.querySelector('.translated .aligned-word'), null);
+            }
+            if (expand) {
+                await click('#sentence-toggle');
+                assert.equal(note.hidden, true);
+                expectCalls();
+            }
+        }
         Object.assign(access, { readerDiscussion: 'allowed', aiRepliesRemaining: 1 });
         window.dispatchEvent(new window.Event('focus'));
         await settle();

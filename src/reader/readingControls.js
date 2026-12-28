@@ -153,7 +153,7 @@ export async function pasteText(page, translate, { connected, cancel, initialTex
     const sourceCount = source.length;
     const valid = () => {
         const text = area.value.trim();
-        return text && text.length <= 2000 && text.split(/\s+/u).length <= 25;
+        return text && text.length <= 2000;
     };
     function refresh(detecting = false) {
         const ready = valid();
@@ -174,7 +174,7 @@ export async function pasteText(page, translate, { connected, cancel, initialTex
         const id = ++revision;
         const text = area.value.trim();
         allow.hidden = true;
-        write(hint, text && !valid() ? msg('Оставьте до 25 слов и 2 000 знаков.') : '');
+        write(hint, text && !valid() ? msg('Оставьте до 2 000 знаков.') : '');
         source.value = '';
         if (source.length > sourceCount) source.length = sourceCount;
         for (const option of source.options)
