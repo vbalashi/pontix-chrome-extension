@@ -454,6 +454,20 @@ function fixtureServer(dir, reader=false) {
                 json({ ok: true, entryId: copiedId });
                 return;
             }
+            if (access && url.pathname === '/api/platform/v1/reader-discussion') {
+                assert.equal(body.text, 'коса');
+                assert.equal(body.context.slice(body.start, body.start + body.text.length), 'коса');
+                assert.ok(body.explanation.includes('песчаная') && body.translation.includes('полоса суши'));
+                assert.equal(body.target, 'ru');
+                assert.ok(!body.ownerId && !body.url);
+                calls.questions = (calls.questions || 0) + 1;
+                if (body.question === 'Повторить' && calls.questions === 2) {
+                    res.writeHead(503).end();
+                    return;
+                }
+                assert.equal(body.history.length, calls.questions === 1 ? 0 : 1);
+                return json({ message: calls.questions === 1 ? 'Она выступает в воду.' : 'Сравните с мысом.' });
+            }
             if (url.pathname === '/api/platform/v1/text-translation') {
                 if (calls.outage) {
                     calls.failedTranslations = (calls.failedTranslations || 0) + 1;
@@ -475,7 +489,7 @@ function fixtureServer(dir, reader=false) {
                         assert.equal(body.contextText, 'Песчаная коса уходила далеко в море.');
                         assert.equal(body.format, 'reader-v1');
                         assert.deepEqual(body.targets, ['ru']);
-                        return json({format: body.format, source: 'ru', status: 'ready', translations: [{
+                        return json({format: body.format, source: 'ru', status: 'ready', discussion: 'v1', translations: [{
                             target: 'ru', segments: [{ text: 'узкая полоса суши, выступающая в море', ids: [0] }],
                             glosses: ['узкая полоса суши'], note: 'На это указывают слова «песчаная» и «в море».',
                         }]});

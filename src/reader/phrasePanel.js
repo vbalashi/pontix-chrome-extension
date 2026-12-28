@@ -22,7 +22,7 @@ export function syncNotes(host, targets, getNote) {
         putEmphasis(note, notes[index], target);
         note.lang = target;
         note.dir = 'auto';
-        const body = block.lastElementChild;
+        const body = block.querySelector(':scope > div');
         if (!index) body.append(note);
         else {
             const more = el('details', '', 'other-note');

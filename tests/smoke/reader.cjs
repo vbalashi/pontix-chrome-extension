@@ -1000,6 +1000,32 @@ async function run() {
                 document.querySelector('.reading-note').lang === 'ru' &&
                 !document.querySelector('.literal,.usual')`));
             await shot('russian-definition');
+            await clickSelector('.ask-toggle');
+            assert.equal(fixture.calls.questions, undefined);
+            const ask = async text => panel.evaluate(`(() => {
+                const f = document.querySelector('.ask-form');
+                const field = f.querySelector('textarea');
+                field.value = ${JSON.stringify(text)};
+                field.dispatchEvent(new Event('input'));
+                f.requestSubmit();
+                f.requestSubmit();
+                return true;
+            })()`);
+            await ask('А где она находится?');
+            await waitFor('.ask-answer');
+            assert.equal(fixture.calls.questions, 1);
+            await ask('Повторить');
+            await waitFor('.ask-error:not(:empty)');
+            assert.ok(await panel.evaluate(`document.querySelector('.ask-form textarea').value==='Повторить'`));
+            await clickSelector('.ask-send');
+            await until('two answers', () => panel.evaluate("document.querySelectorAll('.ask-answer').length===2"));
+            assert.ok(await panel.evaluate(`document.querySelector('.ask-form').getBoundingClientRect().bottom <= innerHeight + 1`));
+            await shot('discussion');
+            await clickSelector('.ask-toggle');
+            assert.ok(!(await visible('.ask-form')));
+            await clickSelector('.ask-toggle');
+            await waitFor('.ask-answer');
+            assert.equal(fixture.calls.questions, 3);
             assert.equal(fixture.calls.translate, previousTranslations + 1);
             await select(word);
             await click('settings');
@@ -1018,6 +1044,7 @@ async function run() {
                 document.querySelector('.translation[data-target=ru] .translated')?.textContent === 'книга' &&
                 !!document.querySelector('.sense-option') && !document.querySelector('.sense-translate')`));
             await shot('dutch-definition');
+            assert.ok(!(await visible('.ask-answer, .ask-toggle')));
             await click('profiles');
             await clickSelector('.reading-language input[value=ru]');
             await click('profiles');

@@ -18,6 +18,8 @@ import { panelCardCommands } from './panelCardClient.js';
 import { analyzePhrase, validPhrase, parseAccountPhrase } from './phraseAnalysis.js';
 import { providers, translatePersonal } from './readerProviders.js';
 
+import { discuss, validDiscussion } from './readerDiscussion.js';
+
 const lists = new Map(collectionCommands);
 const fail = (error) => ({ success: false, error });
 const bounded = (s, max) => typeof s === 'string' && s.trim() && s.length <= max;
@@ -27,6 +29,7 @@ const allowed = {
     accountTranslation: ['text', 'target', 'context', 'ownerId'],
     readingLookup: ['text', 'context', 'ownerId', 'target'],
     meaningTranslation: ['ownerId', 'entryId', 'target', 'observeOnly'],
+    readerDiscussion: ['ownerId', 'text', 'context', 'start', 'translation', 'explanation', 'target', 'question', 'history'],
     accountPhrase: ['ownerId', 'text', 'targets', 'context', 'start'],
     phrase: ['text', 'targets', 'context', 'start'],
     recent: ['ownerId', 'entryId', 'target'],
@@ -52,6 +55,7 @@ export function validReaderMessage(m, sender, id) {
         return false;
     const fields = ['version', 'action', 'languageCode', ...allowed[m.action]];
     if (Object.keys(m).some((k) => !fields.includes(k))) return false;
+    if (m.action === 'readerDiscussion') return validDiscussion(m);
     if (m.action === 'meaningTranslation')
         return Boolean(
             m.languageCode === undefined &&
@@ -405,6 +409,7 @@ async function readingLookup(params, m) {
 // All windows share this worker. Serialize the read/check/create sequence per account and language.
 const jobs = new Map();
 export async function runReaderCommand(params, m) {
+    if (m.action === 'readerDiscussion') return discuss(params, m);
     if (m.action === 'accountPhrase') {
         const reply = await postPlatformQuery(
             { ...params, expectedUserId: m.ownerId },
@@ -441,6 +446,7 @@ export async function runReaderCommand(params, m) {
                         status: 'ready',
                         target: m.targets[0],
                         translatedText: legacy.translatedText,
+                        ...(legacy.discussion === 'v1' && { discussion: true }),
                         ...(bounded(legacy.literalTranslatedText, 16000)
                             ? { literalTranslatedText: legacy.literalTranslatedText }
                             : {}),
@@ -452,6 +458,7 @@ export async function runReaderCommand(params, m) {
             }
         }
         const result = parseAccountPhrase(reply.result, m);
+        if (result && reply.result.discussion === 'v1') result.discussion = true;
         return result ? { success: true, result } : fail('invalid_alignment');
     }
     if (m.action === 'basicTranslation')

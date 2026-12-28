@@ -142,3 +142,8 @@ assert.ok(host.querySelector('.sense-retry') && !host.querySelector('.sense-prep
 queries.length = 0;
 await chooseMeaning({ ...options, selection: { ...options.selection, manual: true } });
 assert.deepEqual(queries, [original.selectedText]);
+
+const { discussionInput } = await import(pathToFileURL(path.resolve(process.argv[2], 'html/readingDiscussion.js')));
+assert.deepEqual(discussionInput({ selectedText: 'ja ja', sentence: '📚 ja ja!' }, 1),
+    { text: 'ja', context: '📚 ja ja!', start: 6 });
+assert.equal(discussionInput({ selectedText: 'ja' }, 9), null);

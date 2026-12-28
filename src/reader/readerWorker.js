@@ -31,7 +31,7 @@ chrome.runtime.onConnect.addListener((port) => {
                         isCurrentBinding,
                         fetchImpl: (url, init) =>
                             fetch(url, {
-                                signal: AbortSignal.timeout(m.action === 'accountPhrase' ? 50000 : 24000),
+                                signal: AbortSignal.timeout(['accountPhrase', 'readerDiscussion'].includes(m.action) ? 50000 : 24000),
                                 ...init,
                                 redirect: 'error',
                             }),

@@ -382,6 +382,7 @@ export async function translatePlatformText(params) {
         const { literalTranslatedText, translatorComment } = response.result;
         return { success: true, result: {
             status, translatedText,
+            ...(response.result.discussion === 'v1' && { discussion: true }),
             ...(typeof literalTranslatedText === 'string' && literalTranslatedText.trim() ? { literalTranslatedText } : {}),
             ...(typeof translatorComment === 'string' && translatorComment.trim() ? { translatorComment } : {}),
         } };

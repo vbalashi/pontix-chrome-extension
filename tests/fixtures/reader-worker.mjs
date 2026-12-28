@@ -163,6 +163,33 @@ const params = {
 };
 const run = (m) => runReaderCommand(params, m);
 switch (scenario) {
+    case 'discussion': {
+        const fixture = { version: 1, action: 'readerDiscussion', ownerId, text: 'het',
+            context: 'het en het', start: 7, target: 'ru', question: 'Зачем?', explanation: '',
+            translation: 'артикль', history: [{ question: 'Что?', answer: 'Артикль.' }] };
+        assert.ok(isValid(fixture));
+        assert.ok(!isValid(fixture, { ...panel, url: 'https://example.test/' }));
+        for (const patch of [{ url: 'private' }, { ownerId: '' }, { start: 1 }, { target: 'auto' },
+            { history: [{ role: 'system' }] }, { history: Array(5).fill(fixture.history[0]) },
+            { languageCode: 'ru' }, { question: '  ' }, { question: 'x'.repeat(601) }])
+            assert.ok(!isValid({ ...fixture, ...patch }));
+        let calls = 0;
+        const ask = (m) => runReaderCommand({ ...params, fetchImpl: async (url, init) => {
+            calls++;
+            assert.equal(url, 'https://app.2000nl.app/api/platform/v1/reader-discussion');
+            assert.equal(init.redirect, 'error');
+            assert.ok(init.headers.Authorization === 'Bearer ' + session.access_token);
+            const { ownerId: _, action, version, ...body } = fixture;
+            assert.deepEqual(JSON.parse(init.body), body);
+            return response({ message: calls === 1 ? 'Ответ' : 'x'.repeat(1201), extra: 'private' });
+        } }, m);
+        assert.equal((await ask({ ...fixture, ownerId: randomUUID() })).error, '2000nl_session_changed');
+        assert.equal(calls, 0);
+        assert.deepEqual(await ask(fixture), { success: true, result: { message: 'Ответ' } });
+        assert.equal((await ask(fixture)).error, 'invalid_reply');
+        assert.equal(writes.length, 0);
+        break;
+    }
     case 'sender': {
         for (const m of [add, create, generated, translate, fragment, withTranslation]) {
             assert.ok(isValid(m));

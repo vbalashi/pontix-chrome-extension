@@ -1,3 +1,4 @@
+import { attachDiscussion } from './readingDiscussion.js';
 import { openManual } from './readingManual.js';
 import { checkReaderPage } from './readingConnection.js';
 import { icon, themePicker, editLanguages, pasteText } from './readingControls.js';
@@ -5,6 +6,7 @@ import { button, el, languages } from './readerSettings.js';
 import { watchFragments, fragmentSource } from './readingFragment.js';
 import { renderPhrase, syncNotes } from './phrasePanel.js';
 import {
+    phraseInput,
     selectionLanguage,
     accessScope,
     translateForReader,
@@ -60,6 +62,7 @@ export async function startReading({ command, reader, session, open, home, state
     }
     function clearAccountViews() {
         grants.clear();
+        chats.clear();
         informed.clear();
         clearForms();
         endManual();
@@ -67,6 +70,7 @@ export async function startReading({ command, reader, session, open, home, state
         closePaste();
     }
 
+    let chats = new Map();
     let parentPhrase,
         alternate,
         expanded = false,
@@ -125,6 +129,17 @@ export async function startReading({ command, reader, session, open, home, state
             panel, targets, lexical, plainResults, account() && $('selection').lang, viewTerm,
             child === undefined ? aligned?.translations : undefined,
         );
+        const target = targets[0], ownerId = account(), rev = revision;
+        const row = panel.querySelector('.translation[data-target="' + target + '"]');
+        for (const chat of panel.querySelectorAll('.reader-chat'))
+            if (!row?.contains(chat)) chat.remove();
+        if (ownerId && permitted && (aligned?.discussion || plainResults.get(target)?.result?.discussion)) {
+            attachDiscussion({
+                row, chats, selection, child, ownerId, reader,
+                current: () => permitted && account() === ownerId && rev === revision && targets[0] === target,
+                explanation: row?.querySelector('.reading-note')?.textContent,
+            });
+        }
         if (selection.sourceBinding && account())
             offerExpression(panel, selection.selectedText, closeFragment.expression);
     }
@@ -372,7 +387,7 @@ export async function startReading({ command, reader, session, open, home, state
             !lookupSlot.querySelector('[aria-busy="true"],button:disabled,.sense-retry')
                 ? { slot: lookupSlot, lexical, term: viewTerm, owner: account() }
                 : undefined;
-        return { selection, permitted, aligned, child, plainMode, plainResults, article };
+        return { selection, permitted, aligned, child, plainMode, plainResults, article, chats };
     }
 
     // Plain results have no alignment. A deliberate click translates just the word.
@@ -393,6 +408,7 @@ export async function startReading({ command, reader, session, open, home, state
                     selection = {
                         ...input,
                         selectedText: match[0],
+                        readingOffset: phraseInput(input).start + match.index,
                         plainOnly: true,
                         languageCode: $('selection').lang || input.languageCode,
                         sentence: input.sentence || input.selectedText,
@@ -463,6 +479,7 @@ export async function startReading({ command, reader, session, open, home, state
 
         closeFragment();
         controls.replaceChildren();
+        chats = view?.chats || new Map();
         aligned = view?.aligned;
         child = view?.child;
         plainMode = view?.plainMode || selection.plainOnly;
@@ -805,7 +822,10 @@ export async function startReading({ command, reader, session, open, home, state
                 return;
             }
             if (!aligned) aligned = reply.result;
-            else aligned.translations.push(...reply.result.translations);
+            else {
+                aligned.discussion = aligned.discussion && reply.result.discussion;
+                aligned.translations.push(...reply.result.translations);
+            }
         }
         const result = {
             source: aligned.source,

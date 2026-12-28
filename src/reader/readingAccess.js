@@ -73,7 +73,7 @@ export function phraseInput(selection) {
 export async function loadAligned({ reader, selection, ownerId, targets, current }) {
     const input = phraseInput(selection);
     const translations = [];
-    let source;
+    let source, discussion = true;
     for (let i = 0; i < targets.length; i += 4) {
         const reply = await poll(
             reader,
@@ -85,9 +85,10 @@ export async function loadAligned({ reader, selection, ownerId, targets, current
         if (reply.result.translatedText) return reply;
         if (source && source !== reply.result.source) return { success: false, error: 'invalid_alignment' };
         source = reply.result.source;
+        discussion = discussion && reply.result.discussion === true;
         translations.push(...reply.result.translations);
     }
-    return { success: true, result: { source, translations } };
+    return { success: true, result: { source, translations, ...(discussion && { discussion }) } };
 }
 
 async function poll(reader, action, args, current) {
