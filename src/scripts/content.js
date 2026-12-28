@@ -177,14 +177,14 @@ if (window.translatorExtensionLoaded) {
                     }
                     if (request.action === 'readerDocument' && globalThis.PontixFrames) {
                         if (sender.id !== chrome.runtime.id || sender.tab ||
-                            (sender.url && sender.url !== chrome.runtime.getURL('background.js'))) return false;
+                            (sender.url && sender.url !== chrome.runtime.getURL(chrome.runtime.getManifest().background.service_worker))) return false;
                         globalThis.PontixFrames.mark(null);
                         sendResponse({ navigationId: currentNavigationId() });
                         return false;
                     }
                     if (request.action === 'checkSelectionDocument') {
                         const worker = sender.id === chrome.runtime.id && !sender.tab &&
-                            (!sender.url || sender.url === chrome.runtime.getURL('background.js'));
+                            (!sender.url || sender.url === chrome.runtime.getURL(chrome.runtime.getManifest().background.service_worker));
                         sendResponse({ current: worker && request.navigationId === currentNavigationId() && (globalThis.PontixFrames?.current() ?? true) });
                         return false;
                     }

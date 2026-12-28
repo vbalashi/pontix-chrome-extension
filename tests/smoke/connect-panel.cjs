@@ -38,7 +38,7 @@ async function until(label, check) {
     throw new Error('Timed out waiting for ' + label);
 }
 
-function fixtureServer(dir, reader=false) {
+function fixtureServer(dir, reader=false, store=false) {
     const key = path.join(dir, 'key.pem');
     const cert = path.join(dir, 'cert.pem');
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
@@ -50,8 +50,8 @@ function fixtureServer(dir, reader=false) {
     const eventIds = new Set();
     const draftId = 'gds_fixture';
     const listId = randomUUID();
-    const expectedClient = reader ? 'pontix_chrome_reader_test' : 'pontix_chrome';
-    const expectedId = reader ? 'odbdniaogfjdkaalmomnjmlnpphhcnad' : 'ofmhmmhipihfilncknbacapjhdfhjnhn';
+    const expectedClient = reader && !store ? 'pontix_chrome_reader_test' : 'pontix_chrome';
+    const expectedId = reader && !store ? 'odbdniaogfjdkaalmomnjmlnpphhcnad' : 'ofmhmmhipihfilncknbacapjhdfhjnhn';
     const listName = reader ? 'Из Pontix · NL' : 'From Pontix · NL';
     const collections = { reads: 0, created: 0, added: 0 };
     const fragmentId = randomUUID(), alternateEntryId=randomUUID();

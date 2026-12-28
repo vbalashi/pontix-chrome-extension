@@ -873,7 +873,7 @@ switch (scenario) {
         assert.equal(simple.result.translatedText, 'synthetic');
         for (const message of [platform, lookup])
             assert.equal((await run({ ...message, ownerId: randomUUID() })).error, '2000nl_session_changed');
-        const { phraseInput, loadAligned, sentenceSelection } = await import(
+        const { phraseInput, loadAligned, sentenceSelection, readingLanguages } = await import(
             pathToFileURL(path.join(build, 'html', 'readingAccess.js'))
         );
         const repeat = { selectedText: 'het', sentence: 'het en het', sourceBinding: { charStart: 7 } };
@@ -895,7 +895,18 @@ switch (scenario) {
             context: 'het',
             start: 0,
         });
-        const rich = { version: 1, action: 'accountPhrase', ownerId, ...input, targets: ['ru', 'en'] };
+        const five = ['ru', 'en', 'de', 'fr', 'nl'];
+        const available = Object.fromEntries(five.map((code) => [code, code]));
+        const saved = readingLanguages({ targets: [...five, 'ru', 'bad'], favorites: ['ru'] }, available);
+        assert.deepEqual(saved, { targets: five.slice(0, 4), favorites: five });
+        assert.deepEqual(readingLanguages(saved, available), saved);
+        const overflow = await loadAligned({
+            reader: () => assert.fail('Overlong target lists must not create another request'),
+            selection: repeat, ownerId, targets: five, current: () => true,
+        });
+        assert.equal(overflow.error, 'invalid_targets');
+        const rich = { version: 1, action: 'accountPhrase', ownerId, ...input, targets: saved.targets };
+        assert.ok(!isValid({ ...rich, targets: five }));
         assert.ok(isValid(rich));
         for (const patch of [
             { ownerId: '' },
@@ -946,7 +957,7 @@ switch (scenario) {
             targets: rich.targets,
             current: () => true,
         });
-        assert.equal(aligned.result.translations.length, 2);
+        assert.equal(aligned.result.translations.length, 4);
         assert.equal(idx, 1);
         assert.equal((await runReaderCommand(alignedParams, rich)).error, 'invalid_alignment');
         const oldReply = (extra) =>

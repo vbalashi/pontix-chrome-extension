@@ -70,25 +70,23 @@ export function phraseInput(selection) {
     return { text, context, start };
 }
 
+export const maxReaderTargets = 4;
+
+export function readingLanguages(preferences, languages) {
+    const valid = (list) => Array.isArray(list) ? list.filter((code) => Object.hasOwn(languages, code)) : [];
+    const selected = [...new Set(valid(preferences.targets))];
+    const favorites = valid(preferences.favorites);
+    const targets = selected.length ? selected : ['ru', 'en'];
+    // Keep every formerly active language available, even after the next settings write.
+    return {
+        targets: targets.slice(0, maxReaderTargets),
+        favorites: [...new Set([...(favorites.length ? favorites : ['ru', 'en', 'de']), ...targets])],
+    };
+}
+
 export async function loadAligned({ reader, selection, ownerId, targets, current }) {
-    const input = phraseInput(selection);
-    const translations = [];
-    let source, discussion = true;
-    for (let i = 0; i < targets.length; i += 4) {
-        const reply = await poll(
-            reader,
-            'accountPhrase',
-            { ownerId, ...input, targets: targets.slice(i, i + 4) },
-            current,
-        );
-        if (!reply?.success || reply.result.status === 'pending') return reply;
-        if (reply.result.translatedText) return reply;
-        if (source && source !== reply.result.source) return { success: false, error: 'invalid_alignment' };
-        source = reply.result.source;
-        discussion = discussion && reply.result.discussion === true;
-        translations.push(...reply.result.translations);
-    }
-    return { success: true, result: { source, translations, ...(discussion && { discussion }) } };
+    if (!targets.length || targets.length > maxReaderTargets) return { success: false, error: 'invalid_targets' };
+    return poll(reader, 'accountPhrase', { ownerId, ...phraseInput(selection), targets }, current);
 }
 
 async function poll(reader, action, args, current) {

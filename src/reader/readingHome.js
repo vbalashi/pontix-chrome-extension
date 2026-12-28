@@ -14,6 +14,8 @@ import {
     accessScope,
     translateForReader,
     loadAligned,
+    maxReaderTargets,
+    readingLanguages,
     sentenceSelection,
 } from './readingAccess.js';
 import { chooseMeaning, draftAccessNotice } from './readingLibrary.js';
@@ -98,14 +100,7 @@ export async function startReading({ command, reader, session, open, home, state
     setLocale(preferences.locale);
     state.theme = ['dark', 'light'].includes(preferences.theme) ? preferences.theme : 'system';
     theme();
-    let targets = Array.isArray(preferences.targets)
-        ? [...new Set(preferences.targets.filter((t) => Object.hasOwn(languages, t)))]
-        : [];
-    if (!targets.length) targets = ['ru', 'en'];
-    const configured = Array.isArray(preferences.favorites)
-        ? preferences.favorites.filter((c) => Object.hasOwn(languages, c))
-        : [];
-    let favorites = [...new Set([...(configured.length ? configured : ['ru', 'en', 'de']), ...targets])];
+    let { targets, favorites } = readingLanguages(preferences, languages);
     let aligned,
         child,
         loadId = 0;
@@ -207,17 +202,22 @@ export async function startReading({ command, reader, session, open, home, state
     function languageMenu() {
         if (!popup('profiles')) return;
         if ($('reading').hidden && !$('translate-paste')) home();
-        const title = el('small', msg('Языки перевода'));
+        const title = el('small');
+        title.setAttribute('aria-live', 'polite');
         menu.append(title);
         const controls = new Map();
         const order = () => [...targets, ...favorites.filter((c) => !targets.includes(c))];
         function refresh() {
+            const full = targets.length >= maxReaderTargets;
+            write(title, full && favorites.length > targets.length
+                ? msg('Выбрано 4 языка. Чтобы выбрать другой, снимите одну отметку.')
+                : msg('Языки перевода'));
             let anchor = title;
             for (const code of order()) {
                 const { row, check, first, move } = controls.get(code);
                 if (anchor.nextElementSibling !== row) anchor.after(row);
                 anchor = row;
-                check.disabled = check.checked && targets.length === 1;
+                check.disabled = check.checked ? targets.length === 1 : full;
                 first.hidden = code !== targets[0];
                 move.hidden = targets.indexOf(code) <= 0;
             }

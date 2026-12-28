@@ -138,8 +138,13 @@ in the isolated checkout without overwriting an active installation.
 `npm run package:reader` uses `build-reader.cjs` to build a standalone, allowlisted
 MV3 tree under `.build/reader/`. The public manifest key in `src/reader/identity.json`
 pins the unpacked Reader ID to `odbdniaogfjdkaalmomnjmlnpphhcnad`. The packer
-binds its Connect client to `pontix_chrome_reader_test`. The standard Extension
-continues to use `pontix_chrome`. Each has its own PKCE callback, consent and
+binds its Connect client to `pontix_chrome_reader_test`. The opt-in `node build-reader.cjs --store` writes a separate candidate under
+`.build/reader-store/`. It binds the existing store identity to `pontix_chrome`,
+limits connections to Google and 2000nl, and always opens the current reading panel.
+Legacy translator profiles and local keys remain in Chrome. This target does not
+expose the former sync UI. Test installation and upgrade in a disposable profile only.
+Run the access smoke with `READER_STORE_SMOKE=1` for this target.
+The standard Extension continues to use `pontix_chrome`. Each has its own PKCE callback, consent and
 Chrome storage namespace in the same profile. See the
 [installation and usage notes](docs/reader-test.md).
 

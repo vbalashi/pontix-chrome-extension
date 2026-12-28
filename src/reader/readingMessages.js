@@ -1,5 +1,6 @@
 // Interface labels only. Each Russian key has an English and Dutch rendering.
 export const messages = {
+    "Выбрано 4 языка. Чтобы выбрать другой, снимите одну отметку.": ["4 languages selected. Deselect one to choose another.", "4 talen geselecteerd. Vink er één uit om een andere te kiezen."],
     "Для подготовки статьи с ИИ нужен 2000nl Premium.": ["Creating an entry with AI requires 2000nl Premium.", "Voor een woordenboekartikel met AI heb je 2000nl Premium nodig."],
     "Подготовка статьи временно недоступна.": ["Entry creation is temporarily unavailable.", "Een artikel maken is tijdelijk niet mogelijk."],
     "Сейчас переводит Google. С Premium ИИ переводит слово с учётом предложения и объясняет его значение.": ["Google translates your selection. With Premium, AI translates the word in context and explains its meaning.", "Google vertaalt je selectie. Met Premium vertaalt AI het woord in de context van de zin en legt de betekenis uit."],

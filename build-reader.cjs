@@ -1,8 +1,13 @@
-// Standalone test target. Do not copy the default build, .env, cloud sync, fixtures or user settings.
+// Isolated Reader builds. The store identity requires explicit opt-in. Do not copy the default build, .env, cloud sync, fixtures or user settings.
 const fs = require('node:fs');
 const { createHash } = require('node:crypto');
-const identity = require('./src/reader/identity.json');
+const store = process.argv[2] === '--store';
+if (process.argv.length !== (store ? 3 : 2)) throw new Error('Expected no arguments or --store.');
+const preview = require('./src/reader/identity.json');
 const base = require('./src/manifest/manifest.json');
+const identity = store
+    ? { ...preview, key: base.key, extensionId: 'ofmhmmhipihfilncknbacapjhdfhjnhn', clientId: 'pontix_chrome' }
+    : preview;
 const extensionId = createHash('sha256')
     .update(Buffer.from(identity.key, 'base64'))
     .digest('hex')
@@ -10,13 +15,13 @@ const extensionId = createHash('sha256')
     .replace(/./g, (digit) => String.fromCharCode(97 + parseInt(digit, 16)));
 if (
     identity.extensionId !== extensionId ||
-    identity.key === base.key ||
-    identity.clientId !== 'pontix_chrome_reader_test'
+    preview.key === base.key ||
+    preview.clientId !== 'pontix_chrome_reader_test'
 ) {
     throw new Error('Reader must use the dedicated Chrome and 2000NL client pair.');
 }
 const path = require('node:path');
-const out = path.join(__dirname, '.build', 'reader');
+const out = path.join(__dirname, '.build', store ? 'reader-store' : 'reader');
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(path.join(out, 'html'), { recursive: true });
 function copy(src, dest) {
@@ -30,7 +35,7 @@ fs.writeFileSync(
     path.join(out, 'platformClient.js'),
     platform.replace(declaration, "export const DEFAULT_2000NL_CLIENT_ID = '" + identity.clientId + "';"),
 );
-const hosts = [
+const hosts = store ? ['app.2000nl.app', 'translate.googleapis.com'] : [
     'app.2000nl.app',
     'api.mymemory.translated.net',
     'translate.googleapis.com',
@@ -39,13 +44,17 @@ const hosts = [
     'api.deepl.com',
 ];
 const urls = hosts.map((h) => 'https://' + h);
+// An unpacked upgrade may keep a running registration for the previous worker URL.
+// Give each Reader release its own entry point, including upgrades from the store client.
+const workerFile = 'reader-worker-' + identity.version + '.js';
 const manifest = {
     ...base,
     key: identity.key,
-    name: identity.name + ' · ' + identity.version,
+    background: { ...base.background, service_worker: workerFile },
+    name: store ? base.name : identity.name + ' · ' + identity.version,
     version: identity.version,
     version_name: identity.version,
-    description: 'Переводы в контексте, личные заметки и коллекции 2000nl.',
+    description: 'Перевод выделенного текста, толкования и словарь 2000nl в боковой панели Chrome.',
     minimum_chrome_version: '119',
     permissions: ['activeTab', 'identity', 'storage', 'sidePanel', 'contextMenus'],
     optional_permissions: ['clipboardRead'],
@@ -93,7 +102,7 @@ for (const f of [
     'phraseAnalysis',
     'readerWorker',
 ])
-    copy('src/reader/' + f + '.js', f === 'readerWorker' ? 'background.js' : f + '.js');
+    copy('src/reader/' + f + '.js', f === 'readerWorker' ? workerFile : f + '.js');
 for (const f of [
     'sidebar.html',
     'reader.css',
@@ -124,6 +133,8 @@ for (const f of [
     'night.svg',
 ])
     copy('src/reader/' + f, 'html/' + f);
+// Only Reader preview installations can have usable legacy personal-provider profiles.
+fs.writeFileSync(path.join(out, 'html/readerTarget.js'), 'export const legacyReaderProfiles = ' + !store + ';\n');
 copy('src/reader/icons', 'icons');
 const logo = fs.readFileSync(path.join(out, 'html/night.svg'), 'utf8');
 fs.writeFileSync(

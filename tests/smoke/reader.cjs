@@ -20,13 +20,16 @@ const {
 const origin = 'https://app.2000nl.app';
 async function run() {
     assert.ok(process.env.CHROME_BINARY, 'Set CHROME_BINARY to the Chrome for Testing executable');
-    const build = path.resolve(process.env.READER_BUILD || '.build/reader');
+    const store = process.env.READER_STORE_SMOKE === '1';
+    const extensionId = store ? 'ofmhmmhipihfilncknbacapjhdfhjnhn' : 'odbdniaogfjdkaalmomnjmlnpphhcnad';
+    const build = path.resolve(process.env.READER_BUILD || (store ? '.build/reader-store' : '.build/reader'));
     assert.ok(fs.existsSync(path.join(build, 'manifest.json')), 'Run npm run package:reader first');
     const stable = process.env.READER_COMPANION_BUILD && path.resolve(process.env.READER_COMPANION_BUILD);
+    if (store) assert.ok(!stable && process.env.READER_ACCESS_SMOKE, 'Store uses the same ID as the standard build and only the current panel');
     const extensionPaths = stable ? stable + ',' + build : build;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pontix-connect-'));
     const profile = path.join(dir, 'profile');
-    const fixture = fixtureServer(dir, true);
+    const fixture = fixtureServer(dir, true, store);
     let ctx;
     try {
         await new Promise((resolve) => fixture.server.listen(0, '127.0.0.1', resolve));
@@ -60,7 +63,7 @@ async function run() {
                 ctx.waitForEvent('serviceworker', { predicate, timeout: 10000 })
             );
         }
-        const worker = await findWorker('odbdniaogfjdkaalmomnjmlnpphhcnad');
+        const worker = await findWorker(extensionId);
         const companion = stable && (await findWorker('ofmhmmhipihfilncknbacapjhdfhjnhn'));
         if (companion) {
             // These are temporary, isolated extension stores in the smoke profile.
@@ -74,7 +77,7 @@ async function run() {
         }
         assert.equal(
             await worker.evaluate(() => chrome.identity.getRedirectURL()),
-            'https://odbdniaogfjdkaalmomnjmlnpphhcnad.chromiumapp.org/',
+            'https://' + extensionId + '.chromiumapp.org/',
         );
         if (process.env.READER_PHRASE_SMOKE) {
             await worker.evaluate(async () =>
@@ -153,7 +156,7 @@ async function run() {
             }),
         );
         await web.goto(article);
-        await helper.goto(worker.url().replace('background.js', 'html/sidebar.html?launcher'));
+        await helper.goto(new URL('html/sidebar.html?launcher', worker.url()).href);
         const windowId = await worker.evaluate(async () => (await chrome.windows.getCurrent()).id);
         await helper.evaluate((id) => {
             const button = document.createElement('button');
@@ -289,14 +292,13 @@ async function run() {
                 );
             }
             assert.ok(
-                await worker.evaluate(async () => {
+                await worker.evaluate(async store => {
                     const { readerPreferences: p } = await chrome.storage.local.get('readerPreferences');
-                    return (
-                        p.readingHome === true &&
-                        p.profiles[0].name === 'Custom' &&
-                        Object.keys(p.sites).length === 0
-                    );
-                }),
+                    if (p.profiles[0].name !== 'Custom') return false;
+                    return store
+                        ? p.readingHome === false && p.sites['https://example.test'] === true
+                        : p.readingHome === true && Object.keys(p.sites).length === 0;
+                }, store),
             );
             for (const [locale, pasteLabel] of [['en','Paste text'], ['nl','Tekst plakken'], ['ru','Вставить текст']]) {
                 assert.equal(await language(locale), locale);
@@ -305,14 +307,17 @@ async function run() {
             }
             await click('my-languages');
             await clickSelector('.favorite-languages input[value=fr]');
+            await clickSelector('.favorite-languages input[value=nl]');
             await click('profiles');
-            assert.equal(
-                await panel.evaluate(
-                    "Array.from(document.querySelectorAll('.reading-language input'), n => n.value).join(',')",
-                ),
-                'ru,en,de,fr',
-            );
+            await clickSelector('.reading-language input[value=de]');
+            await clickSelector('.reading-language input[value=fr]');
+            assert.ok(await panel.evaluate(`document.querySelector('.reading-language input[value=nl]').disabled &&
+                document.querySelector('.reading-menu').innerText.includes('Выбрано 4 языка')`));
+            await clickSelector('.reading-language input[value=fr]');
+            assert.ok(await panel.evaluate("!document.querySelector('.reading-language input[value=nl]').disabled"));
+            await clickSelector('.reading-language input[value=de]');
             await clickSelector('.manage-languages');
+            await clickSelector('.favorite-languages input[value=nl]');
             await clickSelector('.favorite-languages input[value=fr]');
             await click('profiles');
             assert.equal(
@@ -473,7 +478,7 @@ async function run() {
                     (await chrome.storage.local.get('pontix2000nlConnectSession')).pontix2000nlConnectSession
                         ?.client_id,
             ),
-            'pontix_chrome_reader_test',
+            store ? 'pontix_chrome' : 'pontix_chrome_reader_test',
         );
         if (companion) {
             assert.equal(

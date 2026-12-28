@@ -10,6 +10,7 @@ import {
     defaults,
 } from './readerSettings.js';
 import { write, msg } from './readingLocale.js';
+import { legacyReaderProfiles } from './readerTarget.js';
 import { startReading } from './readingHome.js';
 import { renderPhrase } from './phrasePanel.js';
 import { recentScreen } from './readerRecent.js';
@@ -600,7 +601,7 @@ function update() {
 async function start() {
     $('build-label').textContent = chrome.runtime.getManifest().version;
     const [prefs, result] = await Promise.all([
-        chrome.storage.local.get('readerPreferences'),
+        legacyReaderProfiles ? chrome.storage.local.get('readerPreferences') : {},
         command('get2000nlSession'),
     ]);
     if (prefs.readerPreferences?.profiles?.length) Object.assign(state, prefs.readerPreferences);

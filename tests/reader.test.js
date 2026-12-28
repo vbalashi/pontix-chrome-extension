@@ -30,6 +30,7 @@ test('Reader is independent of the legacy build, with the registered Chrome iden
     expect(chromeId(base.key)).toBe('ofmhmmhipihfilncknbacapjhdfhjnhn');
     expect(chromeId(manifest.key)).toBe('odbdniaogfjdkaalmomnjmlnpphhcnad');
     expect(manifest.name).toBe('Pontix · ' + manifest.version);
+    expect(manifest.background.service_worker).toBe('reader-worker-' + manifest.version + '.js');
     expect(manifest.host_permissions).toContain('https://app.2000nl.app/*');
     expect(manifest.content_security_policy.extension_pages).toContain('https://app.2000nl.app');
     expect(JSON.stringify(manifest)).not.toContain('2000.dilum.io');
@@ -69,6 +70,21 @@ test('Reader is independent of the legacy build, with the registered Chrome iden
             .readFileSync(path.join(build, 'html/pontix.png'))
             .equals(fs.readFileSync(path.join(project, 'src/reader/pontix.png'))),
     ).toBe(true);
+});
+test('the explicit store target is isolated, with its own client and only two network destinations', () => {
+    execFileSync(process.execPath, ['build-reader.cjs', '--store'], { cwd: temp });
+    const output = path.join(temp, '.build', 'reader-store');
+    const manifest = JSON.parse(fs.readFileSync(path.join(output, 'manifest.json')));
+    expect(manifest.key).toBe(require('../src/manifest/manifest.json').key);
+    expect(manifest.host_permissions).toEqual(['https://app.2000nl.app/*', 'https://translate.googleapis.com/*']);
+    expect(manifest.content_security_policy.extension_pages).toBe(
+        "script-src 'self'; object-src 'none'; connect-src 'self' https://app.2000nl.app https://translate.googleapis.com",
+    );
+    expect(fs.readFileSync(path.join(output, 'platformClient.js'), 'utf8')).toContain(
+        "DEFAULT_2000NL_CLIENT_ID = 'pontix_chrome'",
+    );
+    expect(fs.readFileSync(path.join(output, 'html/readerTarget.js'), 'utf8')).toContain('legacyReaderProfiles = false');
+    expect(fs.readFileSync(path.join(build, 'html/readerTarget.js'), 'utf8')).toContain('legacyReaderProfiles = true');
 });
 test.each([
     'sender',

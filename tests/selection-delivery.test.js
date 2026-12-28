@@ -63,6 +63,7 @@ test('the original page confirms its opaque selection document only to the worke
         const sendMessage = jest.fn().mockResolvedValue({});
         window.chrome = { runtime: {
             id: 'pontix', getURL: name => 'chrome-extension://pontix/' + name,
+            getManifest: () => ({ background: { service_worker: 'reader-worker-test.js' } }),
             onMessage: { addListener(listener) { handle = listener; } }, sendMessage,
         } };
         window.console.log = jest.fn();
@@ -76,7 +77,8 @@ test('the original page confirms its opaque selection document only to the worke
         const snapshot = sendMessage.mock.calls.map(([message]) => message).find(message => message.action === 'textSelected');
         expect(snapshot.navigationId).toMatch(/^[a-f0-9]{32}$/);
         const confirm = (sender) => new Promise(resolve => handle({ action: 'checkSelectionDocument', navigationId: snapshot.navigationId }, sender, resolve));
-        const worker = { id: 'pontix', url: 'chrome-extension://pontix/background.js' };
+        const worker = { id: 'pontix', url: 'chrome-extension://pontix/reader-worker-test.js' };
+        expect(await confirm({ ...worker, url: 'chrome-extension://pontix/background.js' })).toEqual({ current: false });
         expect(await confirm(worker)).toEqual({ current: true });
         expect(await confirm({ ...worker, tab: { id: 8 } })).toEqual({ current: false });
         expect(await confirm({ ...worker, url: 'chrome-extension://pontix/html/sidebar.html' })).toEqual({ current: false });

@@ -4,7 +4,7 @@
     const worker = (sender) =>
         sender.id === chrome.runtime.id &&
         !sender.tab &&
-        (!sender.url || sender.url === chrome.runtime.getURL('background.js'));
+        (!sender.url || sender.url === chrome.runtime.getURL(chrome.runtime.getManifest().background.service_worker));
     if (window === top) {
         chrome.runtime.onMessage.addListener((request, sender, reply) => {
             if (request.action !== 'calibreOwner' || !worker(sender)) return;
