@@ -1,0 +1,2302 @@
+<div id="px-reading" lang="ru">
+  <div class="px-layout">
+    <article aria-label="Фрагменты книги и примеры на полях">
+      <div class="author">Multatuli</div>
+      <h1>Max Havelaar</h1>
+      <div class="chapter">Eerste hoofdstuk</div>
+      <div class="passage" id="px-lines"></div>
+      <div class="margin-title">На полях</div>
+      <div class="passage notes" id="px-notes"></div>
+    </article>
+    <aside aria-label="Pontix">
+      <div class="top">
+        <svg class="logo" role="img" aria-label="pontix" viewBox="21 40 380 132">
+          <g fill="none" stroke="var(--pon)" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M35 160V102C35 66 98 66 98 102C98 128 65 134 35 123" />
+            <circle cx="139" cy="102" r="27" />
+            <path d="M173 129V101C173 66 235 66 235 102V129" />
+          </g>
+          <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="18">
+            <path d="M246 76H281M261 55V112Q261 143 283 133M310 77V136M337 77L385 135M385 77L337 135" />
+          </g>
+          <circle fill="currentColor" cx="310" cy="52.5" r="10.5" />
+        </svg>
+        <button id="px-lang" class="picker" aria-haspopup="dialog" aria-expanded="false"></button>
+        <button id="px-menu" aria-label="Меню Pontix" aria-haspopup="dialog" aria-expanded="false"></button>
+      </div>
+      <div id="px-popup" role="dialog" hidden></div>
+      <div id="px-read">
+        <div id="px-back"></div>
+        <div id="px-answer" aria-live="polite"></div>
+        <div id="px-actions"></div>
+        <div id="px-detail"></div>
+      </div>
+      <div id="px-page" hidden></div>
+    </aside>
+  </div>
+</div>
+<style>
+@font-face {
+    font-family: PxInter;
+    src: url(../../src/reader/fonts/inter-latin-variable.woff2);
+    font-weight: 100 900;
+}
+@font-face {
+    font-family: PxInter;
+    src: url(../../src/reader/fonts/inter-cyrillic-variable.woff2);
+    font-weight: 100 900;
+    unicode-range: U+0400-052F;
+}
+@font-face {
+    font-family: PxReader;
+    src: url(../../src/reader/fonts/newsreader-latin-variable.woff2);
+    font-weight: 200 800;
+    unicode-range: U+0000-024F, U+1E00-1EFF;
+}
+@font-face {
+    font-family: PxInter;
+    src: url(../../src/reader/fonts/inter-latin-ext-variable.woff2);
+    font-weight: 100 900;
+    unicode-range: U+0100-024F, U+1E00-1EFF;
+}
+@font-face {
+    font-family: PxSpectral;
+    src: url(../../src/reader/fonts/spectral-cyrillic-400-normal.woff2);
+    size-adjust: 98%;
+    unicode-range: U+0301, U+0400-04FF;
+}
+@font-face {
+    font-family: PxSpectral;
+    src: url(../../src/reader/fonts/spectral-latin-400-normal.woff2);
+    size-adjust: 98%;
+    unicode-range: U+0000-00FF, U+2000-206F;
+}
+  #px-reading {
+    container-type: inline-size;
+    --paper: light-dark(#f8f6f0, #222221);
+    --panel: light-dark(#fff, #18191a);
+    --ink: light-dark(#232522, #f3f2ee);
+    --second: light-dark(#62655f, #b9bcb7);
+    --rule: light-dark(#e2e2dc, #3b3d3b);
+    --wash: light-dark(#f1f2ef, #2a2c2b);
+    --selected: light-dark(#dce9df, #365046);
+    --pon: light-dark(#007354, #78dab7);
+    --body: PxInter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+    --book: PxReader, PxSpectral, 'Iowan Old Style', Georgia, 'Times New Roman', serif;
+    font: 15px/1.45 var(--body);
+    color: var(--ink);
+    text-align: left;
+  }
+  #px-reading * {
+    box-sizing: border-box;
+  }
+  #px-reading [hidden] {
+    display: none !important;
+  }
+  #px-reading :is(h1, h2, h3, p) {
+    margin: 0;
+    color: inherit;
+    letter-spacing: normal;
+  }
+  #px-reading button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 34px;
+    background: none;
+    border: 0;
+    border-radius: 8px;
+    font: inherit;
+    color: inherit;
+    padding: 5px 9px;
+    user-select: none;
+    cursor: default;
+  }
+  #px-reading button:enabled:hover {
+    background: var(--wash);
+  }
+  #px-reading button:disabled {
+    opacity: 0.55;
+  }
+  #px-reading button svg {
+    flex: none;
+    width: 18px;
+    height: 18px;
+  }
+  #px-reading .px-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(330px, 1fr);
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    border-radius: 16px;
+    overflow: clip;
+    min-height: 515px;
+  }
+  #px-reading article {
+    background: var(--paper);
+    padding: 40px clamp(28px, 5cqw, 65px) 36px;
+    min-width: 0;
+  }
+  #px-reading .author,
+  #px-reading .chapter,
+  #px-reading .margin-title {
+    font: 500 11px/1.5 var(--body);
+    text-transform: uppercase;
+    letter-spacing: 0.16em;
+    color: var(--second);
+  }
+  #px-reading .author,
+  #px-reading .chapter,
+  #px-reading h1 {
+    text-align: center;
+  }
+  #px-reading .author {
+    font: italic 17px/1.2 var(--book);
+    letter-spacing: 0.02em;
+    text-transform: none;
+  }
+  #px-reading h1 {
+    font: 400 clamp(34px, 4.7cqw, 51px) / 1.14 var(--book);
+    margin: 7px 0 15px;
+    letter-spacing: -0.04em;
+  }
+  #px-reading .chapter {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    margin-bottom: 29px;
+    font-size: 10px;
+    letter-spacing: 0.19em;
+  }
+  #px-reading .chapter:before,
+  #px-reading .chapter:after {
+    content: '';
+    width: 30px;
+    border-top: 1px solid currentColor;
+    opacity: 0.5;
+  }
+  #px-reading .passage {
+    font: 400 clamp(20px, 2.38cqw, 25px) / 1.58 var(--book);
+    user-select: text;
+    cursor: text;
+  }
+  #px-reading .passage p,
+  #px-reading .passage span {
+    font: inherit;
+  }
+  #px-reading .passage p + p {
+    margin-top: 11px;
+  }
+  #px-reading .passage .on + .on {
+    border-radius: 0 3px 3px 0;
+  }
+  #px-reading .passage .on:has(+ .on) {
+    border-radius: 3px 0 0 3px;
+    box-shadow:
+      7px 0 var(--selected),
+      -2px 0 var(--selected);
+  }
+  #px-reading .passage span {
+    border-radius: 3px;
+    padding: 2px 0;
+  }
+  #px-reading .passage span:hover {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
+  }
+  #px-reading .passage span.on,
+  #px-reading .passage ::selection {
+    background: var(--selected);
+    color: var(--ink);
+  }
+  #px-reading .passage span.on {
+    box-shadow:
+      2px 0 var(--selected),
+      -2px 0 var(--selected);
+  }
+  #px-reading .passage span.inner {
+    text-decoration: underline;
+    text-decoration-color: var(--pon);
+    text-underline-offset: 5px;
+    text-decoration-thickness: 2px;
+  }
+  #px-reading .margin-title {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin: 32px 0 13px;
+    font-size: 10px;
+  }
+  #px-reading .margin-title:after {
+    content: '';
+    height: 1px;
+    background: var(--rule);
+    flex: 1;
+  }
+  #px-reading .notes {
+    font: italic clamp(18px, 2.06cqw, 22px) / 1.52 var(--book);
+  }
+  #px-reading .notes p + p {
+    margin-top: 6px;
+  }
+  #px-reading aside {
+    position: relative;
+    min-width: 0;
+    border-left: 1px solid var(--rule);
+    background: var(--panel);
+    overflow-wrap: anywhere;
+    --pad: clamp(21px, 3cqw, 32px);
+  }
+  #px-reading .top {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 14px calc(var(--pad) - 9px) 14px var(--pad);
+    border-bottom: 1px solid var(--rule);
+    min-height: 68px;
+  }
+  #px-reading .logo {
+    width: 86px;
+    flex-shrink: 0;
+    margin-right: auto;
+    transform: translateY(-3px);
+  }
+  #px-reading .picker {
+    font-size: 14px;
+    font-weight: 500;
+    gap: 5px;
+    line-height: 1.2;
+  }
+  #px-reading .picker svg {
+    width: 15px;
+  }
+  #px-reading #px-menu svg {
+    width: 20px;
+    height: 20px;
+  }
+  #px-read,
+  #px-page {
+    padding: 0 var(--pad) 24px;
+  }
+  #px-reading #px-back {
+    height: 43px;
+    display: flex;
+    align-items: center;
+  }
+  #px-reading #px-back button,
+  #px-reading .quiet {
+    font-size: 13px;
+    color: var(--second);
+    padding-left: 0;
+  }
+  #px-reading h2 {
+    font: 430 30px/1.21 var(--book);
+    letter-spacing: -0.025em;
+    min-height: 44px;
+  }
+  #px-reading .token {
+    display: inline;
+    min-height: 0;
+    font: inherit;
+    letter-spacing: inherit;
+    padding: 0;
+    border-radius: 3px;
+    text-decoration: underline dotted;
+    text-decoration-color: var(--second);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 5px;
+  }
+  #px-reading .token:hover {
+    text-decoration-style: solid;
+  }
+  #px-reading .lemma {
+    font: 400 17px/1.3 var(--book);
+    color: var(--second);
+    letter-spacing: 0;
+  }
+  #px-reading .result {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding: 15px 0 14px;
+  }
+  #px-reading .result + .result {
+    border-top: 1px solid var(--rule);
+  }
+  #px-reading .label {
+    color: var(--second);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    font-weight: 550;
+    min-width: 22px;
+  }
+  #px-reading .meaning {
+    font: 400 22px/1.35 var(--book);
+    font-synthesis: none;
+  }
+  #px-reading .lead {
+    min-height: 136px;
+  }
+  #px-reading .meaning:is(:lang(ru), :lang(uk)) {
+    font-family: PxSpectral, var(--book);
+  }
+  #px-reading .sense {
+    margin-top: 8px;
+    font: 400 14px/1.5 var(--body);
+    color: var(--second);
+  }
+  #px-reading #px-actions {
+    border-top: 1px solid var(--rule);
+    padding-top: 20px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  #px-reading .action {
+    font-size: 14px;
+    font-weight: 500;
+    padding: 9px 11px;
+    min-height: 40px;
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+  }
+  #px-reading .action.solid {
+    background: color-mix(in srgb, var(--second) 14%, var(--panel));
+    color: var(--ink);
+    border-color: transparent;
+  }
+  #px-reading .action.solid:hover {
+    background: color-mix(in srgb, var(--second) 23%, var(--panel));
+  }
+  #px-reading .action svg {
+    width: 16px;
+    height: 16px;
+  }
+  #px-reading .action.saved {
+    background: var(--wash);
+  }
+  #px-reading #px-detail:not(:empty) {
+    margin-top: 18px;
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  #px-reading #px-popup {
+    position: absolute;
+    right: 13px;
+    top: 57px;
+    width: min(297px, calc(100% - 26px));
+    z-index: 2;
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    border-radius: 15px;
+    padding: 8px;
+    box-shadow:
+      0 12px 35px #0002,
+      0 2px 5px #0001;
+  }
+  #px-reading .option,
+  #px-reading .checkline {
+    display: flex;
+    width: 100%;
+    text-align: left;
+    justify-content: flex-start;
+    gap: 11px;
+    align-items: center;
+    padding: 9px 10px;
+    font-size: 14px;
+    min-height: 40px;
+  }
+  #px-reading .checkline {
+    padding: 0;
+    gap: 0;
+  }
+  #px-reading .checkline label {
+    flex: 1;
+    display: flex;
+    gap: 11px;
+    align-items: center;
+    padding: 10px;
+    cursor: default;
+    font: inherit;
+  }
+  #px-reading .checkline:hover {
+    background: var(--wash);
+    border-radius: 8px;
+  }
+  #px-reading .checkline input {
+    appearance: auto;
+    width: 16px;
+    height: 16px;
+    accent-color: var(--ink);
+    margin: 0;
+  }
+  #px-reading .checkline .first {
+    font-size: 12px;
+    color: var(--second);
+    margin-right: 9px;
+  }
+  #px-reading .caption {
+    font-size: 13px;
+    color: var(--second);
+    margin: 6px 10px;
+  }
+  #px-reading .sep {
+    margin: 6px 0;
+    height: 1px;
+    background: var(--rule);
+  }
+  #px-reading #px-page {
+    padding-top: 12px;
+  }
+  #px-reading h3 {
+    font-size: 21px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    margin: 12px 0 16px;
+  }
+  #px-reading #px-page p {
+    font-size: 14px;
+    margin: 12px 0;
+    line-height: 1.55;
+  }
+  #px-reading #px-page .action {
+    margin: 5px 5px 5px 0;
+  }
+  #px-reading .field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin: 10px 0;
+    font: 14px/1.4 var(--body);
+    color: var(--second);
+  }
+  #px-reading .field :is(input, textarea, select) {
+    background: var(--panel);
+    color: var(--ink);
+    font: 16px/1.4 var(--body);
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    padding: 9px;
+    width: 100%;
+    resize: vertical;
+  }
+  #px-reading .item {
+    padding: 12px 0;
+    display: block;
+    width: 100%;
+    text-align: left;
+    border-top: 1px solid var(--rule);
+    border-radius: 0;
+    font-size: 15px;
+  }
+  #px-reading .item small {
+    display: block;
+    color: var(--second);
+    font-size: 13px;
+    margin-top: 3px;
+  }
+  #px-reading .muted {
+    color: var(--second);
+    font-size: 13px;
+  }
+  #px-reading .question {
+    border-bottom: 1px solid var(--rule);
+    display: flex;
+    width: 100%;
+    text-align: left;
+    justify-content: space-between;
+    font-size: 14px;
+    border-radius: 0;
+    padding: 10px 0;
+  }
+  #px-reading #px-detail p {
+    margin-top: 10px;
+  }
+  @container (max-width:680px) {
+    #px-reading .px-layout {
+      display: block;
+    }
+    #px-reading article {
+      padding: 20px 21px;
+    }
+    #px-reading .author {
+      font-size: 14px;
+    }
+    #px-reading h1 {
+      font-size: 30px;
+      margin: 3px 0 10px;
+    }
+    #px-reading .chapter {
+      display: none;
+    }
+    #px-reading .passage {
+      font-size: 18px;
+      line-height: 1.42;
+    }
+    #px-reading .margin-title {
+      margin: 15px 0 7px;
+    }
+    #px-reading .notes {
+      font-size: 17px;
+    }
+    #px-reading .notes p + p {
+      margin-top: 3px;
+    }
+    #px-reading aside {
+      border-left: 0;
+      border-top: 1px solid var(--rule);
+      min-height: 475px;
+      --pad: 19px;
+    }
+    #px-reading .top {
+      min-height: 56px;
+      padding-block: 9px;
+    }
+    #px-reading .picker {
+      font-size: 13px;
+    }
+    #px-reading #px-back {
+      height: 36px;
+    }
+    #px-reading .logo {
+      width: 76px;
+    }
+    #px-reading h2 {
+      font-size: 29px;
+    }
+    #px-reading .lead {
+      min-height: 136px;
+    }
+    #px-reading #px-actions .action {
+      padding-inline: 9px;
+      gap: 5px;
+    }
+  }
+  @container (max-width:350px) {
+    #px-reading .lead {
+      min-height: 156px;
+    }
+    #px-reading .result:not(.lead) {
+      min-height: 90px;
+    }
+    #px-reading .meaning {
+      font-size: 20px;
+    }
+    #px-reading #px-actions .action {
+      font-size: 13px;
+    }
+  }
+  @media (pointer: coarse) {
+    #px-reading button:not(.token),
+    #px-reading .checkline label {
+      min-height: 44px;
+    }
+  }
+  #px-reading .px-layout {
+    position: relative;
+  }
+  #px-reading .gloss {
+    position: absolute;
+    z-index: 4;
+    pointer-events: none;
+    background: var(--panel);
+    color: var(--ink);
+    border: 1px solid var(--rule);
+    border-radius: 12px;
+    padding: 10px 15px;
+    box-shadow: 0 6px 26px #0002;
+    min-width: 142px;
+    max-width: min(246px, 94%);
+    font: 15px/1.35 var(--body);
+    overflow-wrap: anywhere;
+  }
+  #px-reading .gloss strong {
+    display: block;
+    font: 500 20px/1.2 var(--book);
+    margin-bottom: 5px;
+  }
+  #px-reading .gloss-row {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    margin: 2px 0;
+  }
+  #px-reading button.translated-word {
+    font: inherit;
+    letter-spacing: inherit;
+    padding: 0;
+    min-height: 0;
+    border-radius: 4px;
+    display: inline;
+    white-space: normal;
+    text-align: left;
+  }
+  #px-reading :is(.translated-word, .token, .passage span).linked,
+  #px-reading button.linked:hover {
+    background: var(--selected);
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    text-decoration-thickness: 1px;
+    text-decoration-color: var(--pon);
+  }
+  #px-reading h2.long {
+    font-size: 25px;
+    line-height: 1.32;
+  }
+  #px-reading .result .meaning .translated-word {
+    font: inherit;
+    letter-spacing: inherit;
+  }
+  #px-reading #px-actions .quiet {
+    padding-left: 6px;
+    gap: 4px;
+  }
+  @container (max-width:350px) {
+    #px-reading #px-actions {
+      gap: 4px;
+    }
+    #px-reading #px-actions .quiet {
+      font-size: 12px;
+      padding-inline: 0;
+      gap: 1px;
+    }
+    #px-reading #px-actions .quiet svg {
+      width: 13px;
+    }
+  }
+  #px-reading .date-line {
+    display: flex;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  #px-reading .date-line > * {
+    font: 14px var(--body);
+    color: var(--ink);
+    background: var(--panel);
+    padding: 7px;
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  #px-reading .group-date {
+    color: var(--second);
+    font-size: 13px;
+    font-weight: 500;
+    margin: 20px 0 7px;
+  }
+  #px-reading #px-back {
+    position: relative;
+    min-height: 54px;
+    height: auto;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 0;
+  }
+  #px-reading #px-back button {
+    font: 450 12px/1.4 var(--body);
+    padding: 5px 0;
+  }
+  #px-reading #px-back .scope {
+    margin-right: auto;
+  }
+  #px-reading #px-back .mode::after {
+    content: '';
+    width: 28px;
+    height: 16px;
+    border-radius: 12px;
+    background: radial-gradient(circle at 8px center, var(--panel) 5px, transparent 6px), color-mix(in srgb, var(--second) 51%, var(--panel));
+  }
+  #px-reading #px-back .mode[aria-checked='true']::after {
+    background: radial-gradient(circle at 20px center, var(--panel) 5px, transparent 6px), var(--second);
+  }
+  #px-reading #px-back .info {
+    width: 21px;
+  }
+  #px-reading .info span {
+    display: block;
+    font: 500 10px/13px var(--body);
+    width: 15px;
+    border-radius: 50%;
+    border: 1px solid currentColor;
+  }
+  #px-reading .policy {
+    position: absolute;
+    z-index: 2;
+    top: 90%;
+    right: 0;
+    width: min(295px,100%);
+    padding: 12px 15px;
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    border-radius: 12px;
+    font: 400 13px/1.5 var(--body);
+    color: var(--second);
+    box-shadow: 0 6px 26px #0002;
+  }
+  #px-reading .policy p+p {
+    margin-top: 8px;
+  }
+  #px-reading #px-page .action {
+    margin-top: 14px;
+  }
+  #px-reading #px-detail > .quiet {
+    margin-right: 8px;
+  }
+  #px-reading #px-detail > .lead {
+    min-height: 0;
+  }
+  #px-reading .guest .lead {
+    min-height: 84px;
+  }
+  @container (max-width: 315px) {
+    #px-reading #px-back {
+      gap: 4px;
+    }
+    #px-reading #px-back button {
+      font-size: 11px;
+      gap: 4px;
+    }
+    #px-reading aside {
+      --pad: 14px;
+    }
+  }
+</style>
+<script>
+  (() => {
+    const root = document.getElementById('px-reading');
+    const $ = (id) => root.querySelector('#px-' + id);
+    const icons = {
+      down: 'M6 9l6 6 6-6',
+      back: 'M20 12H4m7-7-7 7 7 7',
+      more: 'M5 12h.01M12 12h.01M19 12h.01',
+      bookmark: 'M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4z',
+      done: 'M4 13l5 5L20 6',
+      moon: 'M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12Z',
+      sun: 'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0',
+      shield: 'M12 3 4 6v5q0 7 8 11 8-4 8-11V6Z M9 12l2 2 4-5',
+      paste: 'M8 5H5v16h14V5h-3M9 3h6v4H9z M9 12h6m-6 4h4',
+      up: 'M5 11l7-7 7 7m-7-7v16',
+      next: 'M9 5l7 7-7 7',
+    };
+    function icon(k) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      for (const [a, b] of Object.entries({
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': k === 'more' ? 3.5 : 1.75,
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        'aria-hidden': true,
+      }))
+        svg.setAttribute(a, b);
+      const path = document.createElementNS(svg.namespaceURI, 'path');
+      path.setAttribute('d', icons[k]);
+      svg.append(path);
+      return svg;
+    }
+    function el(tag, cls = '', str = '') {
+      const e = document.createElement(tag);
+      e.className = cls;
+      e.textContent = str;
+      return e;
+    }
+    function btn(str, fn, cls = '', im = '') {
+      const b = el('button', cls, str);
+      b.type = 'button';
+      b.onclick = fn;
+      if (im) b.prepend(icon(im));
+      return b;
+    }
+    const lines = [
+      'Ik ben makelaar in koffi, en woon op de Lauriergracht, N° 37.',
+      'Dat zyn ook makelaars in koffi, doch hun adres behoeft ge niet te weten.',
+      'Ik sprak met de makelaar.',
+      'I met the broker by the canal.',
+      'Ich traf den Makler am Kanal.',
+    ];
+    const names = {
+      ru: 'Русский',
+      en: 'Английский',
+      de: 'Немецкий',
+      fr: 'Французский',
+      nl: 'Нидерландский',
+      own: 'Смысл на языке текста',
+    };
+    const records = new Map(),
+      index = new Map();
+    const words = (str) => str.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) || [];
+    const norm = (str) => words(str).join(' ');
+    function add(lang, key, forms, ru, en, de, fr, nl, own, why = '', extra = '') {
+      // Only a fixed numeric fixture ID and the date go into the saved list.
+      const record = { key, lang, head: forms.split('|')[0], ru, en, de, fr, nl, own, why, extra };
+      records.set(key, record);
+      for (const form of forms.split('|')) index.set(lang + '/' + norm(form), record);
+    }
+    const dutch = (...args) => add('nl', ...args),
+      english = (...args) => add('en', ...args),
+      german = (...args) => add('de', ...args);
+    dutch(
+      100,
+      'makelaar in koffie|makelaar in koffi|makelaars in koffi',
+      'кофейный брокер',
+      'coffee broker',
+      'Kaffeemakler',
+      'courtier en café',
+      'koffiemakelaar',
+      'Iemand die kopers en verkopers van koffie bij elkaar brengt.',
+      'Рассказчик сводит продавцов кофе с покупателями.',
+      'Обычно makelaar встречается в объявлениях о недвижимости. Но in koffi уточняет, с каким товаром работает посредник. Сейчас пишут koffie.',
+    );
+    dutch(
+      101,
+      'makelaar|makelaars',
+      'посредник',
+      'broker',
+      'Makler',
+      'courtier',
+      'makelaar',
+      'Iemand die bemiddelt bij een koop of verkoop.',
+      'Помогает покупателю и продавцу кофе заключить сделку.',
+      'Слово makelaar само по себе не называет товар. В первой строке его уточняет оборот in koffi.',
+    );
+    dutch(
+      102,
+      'koffie|koffi',
+      'кофе',
+      'coffee',
+      'Kaffee',
+      'café',
+      'koffie',
+      'Koffie als handelswaar.',
+      'Koffi — старое написание koffie. Здесь речь о товаре.',
+      'В сочетании makelaar in koffi за словом in идёт название товара. Поэтому кофе здесь понимается как предмет торговли.',
+    );
+    dutch(
+      103,
+      'in koffie|in koffi',
+      'по торговле кофе',
+      'in the coffee trade',
+      'im Kaffeehandel',
+      'dans le commerce du café',
+      'in koffie',
+      'Met koffie als handelswaar.',
+      'Так рассказчик уточняет, на каких сделках он специализируется.',
+    );
+    dutch(
+      104,
+      'in',
+      'по торговле',
+      'in',
+      'im Bereich',
+      'en',
+      'in',
+      'Geeft het vakgebied aan.',
+      'После makelaar этот предлог указывает на товар, с которым работает посредник.',
+    );
+    dutch(105, 'ik', 'я', 'I', 'ich', 'je', 'ik', 'De persoon die spreekt.', 'Рассказчик говорит о себе.');
+    dutch(
+      106,
+      'zijn|ben|zyn',
+      'быть',
+      'to be',
+      'sein',
+      'être',
+      'zijn',
+      'Koppelt het onderwerp aan een eigenschap of beroep.',
+      'Здесь глагол zijn связывает человека с его профессией. По-русски его можно опустить.',
+    );
+    dutch(
+      107,
+      'ik ben',
+      'я',
+      'I am',
+      'ich bin',
+      'je suis',
+      'ik ben',
+      'Zo stelt iemand zich voor.',
+      'Так рассказчик представляет себя и называет свою профессию.',
+    );
+    dutch(
+      108,
+      'ik ben makelaar',
+      'я работаю посредником',
+      'I am a broker',
+      'ich bin Makler',
+      'je suis courtier',
+      'ik ben makelaar',
+      'De verteller noemt zijn beroep.',
+    );
+    dutch(
+      109,
+      'ik ben makelaar in koffi|ben makelaar in koffi',
+      'я кофейный брокер',
+      'I am a coffee broker',
+      'ich bin Kaffeemakler',
+      'je suis courtier en café',
+      'ik ben koffiemakelaar',
+      'De verteller bemiddelt in de koffiehandel.',
+      'Первая фраза сразу называет профессию рассказчика.',
+    );
+    dutch(110, 'en', 'и', 'and', 'und', 'et', 'en', 'Verbindt twee mededelingen.');
+    dutch(
+      111,
+      'wonen|woon',
+      'живу',
+      'live',
+      'wohne',
+      'habite',
+      'woon',
+      'Ergens je huis hebben.',
+      'Woon — форма глагола wonen. Дальше рассказчик называет свой адрес.',
+    );
+    dutch(
+      112,
+      'op',
+      'на',
+      'on',
+      'an',
+      'sur',
+      'op',
+      'Geeft hier een adres aan.',
+      'Так по-нидерландски указывают, на каком канале стоит дом.',
+    );
+    dutch(
+      113,
+      'de',
+      'определённый артикль',
+      'the',
+      'der / die',
+      'le / la',
+      'de',
+      'Lidwoord bij een zelfstandig naamwoord.',
+      'По-русски отдельно не переводится.',
+    );
+    dutch(
+      114,
+      'Lauriergracht|de Lauriergracht|op de Lauriergracht',
+      'канал Лаурирграхт',
+      'Lauriergracht canal',
+      'Lauriergracht',
+      'canal Lauriergracht',
+      'Lauriergracht',
+      'Een gracht in Amsterdam.',
+      'Название амстердамского канала входит в адрес рассказчика.',
+    );
+    dutch(
+      115,
+      'N° 37|37|N°',
+      'дом № 37',
+      'number 37',
+      'Hausnummer 37',
+      'numéro 37',
+      'nummer 37',
+      'Het huisnummer van de verteller.',
+    );
+    dutch(
+      116,
+      'en woon op de Lauriergracht, N° 37|woon op de Lauriergracht, N° 37',
+      'живу на Лаурирграхт, 37',
+      'I live at 37 Lauriergracht',
+      'ich wohne an der Lauriergracht 37',
+      'j’habite au 37 Lauriergracht',
+      'ik woon op de Lauriergracht 37',
+      'De verteller geeft zijn adres.',
+    );
+    dutch(
+      117,
+      'dat',
+      'это',
+      'those',
+      'das',
+      'ce',
+      'dat',
+      'Verwijst naar de mensen die net genoemd zijn.',
+      'Рассказчик указывает на других торговых посредников.',
+    );
+    dutch(118, 'ook', 'тоже', 'also', 'auch', 'aussi', 'ook', 'Net als iemand anders.');
+    dutch(
+      119,
+      'doch',
+      'но',
+      'but',
+      'aber',
+      'mais',
+      'maar',
+      'Een ouder woord voor maar.',
+      'Вторая часть предложения противопоставлена первой.',
+    );
+    dutch(
+      120,
+      'hun',
+      'их',
+      'their',
+      'ihre',
+      'leur',
+      'hun',
+      'Geeft aan van wie het adres is.',
+      'Чей адрес? Тех самых кофейных брокеров, о которых говорит рассказчик.',
+    );
+    dutch(
+      121,
+      'adres|hun adres',
+      'адрес',
+      'address',
+      'Adresse',
+      'adresse',
+      'adres',
+      'Waar iemand woont of werkt.',
+    );
+    dutch(
+      122,
+      'behoeven|behoeft',
+      'нужно',
+      'need',
+      'brauchen',
+      'avoir besoin de',
+      'hoeven',
+      'Nodig hebben.',
+      'Вместе с niet te weten означает «необязательно знать».',
+    );
+    dutch(
+      123,
+      'ge',
+      'вы',
+      'you',
+      'Sie',
+      'vous',
+      'u',
+      'De aangesproken lezer.',
+      'Рассказчик обращается прямо к читателю.',
+    );
+    dutch(124, 'niet', 'не', 'not', 'nicht', 'ne … pas', 'niet', 'Ontkent wat er gezegd wordt.');
+    dutch(125, 'te', 'частица перед глаголом', 'to', 'zu', 'à', 'te', 'Hoort bij de infinitief weten.');
+    dutch(
+      126,
+      'weten|te weten',
+      'знать',
+      'to know',
+      'wissen',
+      'savoir',
+      'weten',
+      'Ergens van op de hoogte zijn.',
+    );
+    dutch(
+      127,
+      'behoeft ge niet te weten|niet te weten',
+      'вам незачем знать',
+      'you need not know',
+      'das müssen Sie nicht wissen',
+      'vous n’avez pas besoin de savoir',
+      'hoeft u niet te weten',
+      'De lezer hoeft dit niet te weten.',
+      'Рассказчик намеренно не сообщает адрес.',
+    );
+    dutch(
+      128,
+      'dat zyn ook makelaars in koffi',
+      'они тоже кофейные брокеры',
+      'they are coffee brokers too',
+      'sie sind auch Kaffeemakler',
+      'ce sont aussi des courtiers en café',
+      'dat zijn ook koffiemakelaars',
+      'Zij werken in dezelfde branche als de verteller.',
+    );
+    dutch(
+      129,
+      'spreken|sprak',
+      'говорил',
+      'spoke',
+      'sprach',
+      'ai parlé',
+      'sprak',
+      'Met iemand praten.',
+      'Sprak — прошедшее время глагола spreken.',
+    );
+    dutch(
+      130,
+      'met',
+      'с',
+      'with',
+      'mit',
+      'avec',
+      'met',
+      'Geeft de gesprekspartner aan.',
+      'Met указывает, с кем я говорил. Здесь — с посредником.',
+      'После sprak стоит met de makelaar. По-английски те же три буквы в I met означают «встретил».',
+    );
+    dutch(
+      131,
+      'met de makelaar',
+      'с посредником',
+      'with the broker',
+      'mit dem Makler',
+      'avec le courtier',
+      'met de makelaar',
+      'Met degene die de koop regelt.',
+    );
+    dutch(
+      132,
+      'sprak met|ik sprak met',
+      'говорил с',
+      'spoke with',
+      'sprach mit',
+      'ai parlé avec',
+      'sprak met',
+      'Een gesprek voeren met iemand.',
+    );
+    english(133, 'I', 'я', 'I', 'ich', 'je', 'ik', 'The person speaking.');
+    english(
+      134,
+      'meet|met',
+      'встретил',
+      'met',
+      'traf',
+      'ai rencontré',
+      'ontmoette',
+      'Saw someone in person.',
+      'Met — форма meet. Рассказчик встретил посредника.',
+      'В I met the broker слово met обозначает действие. В нидерландском sprak met оно вводит собеседника и переводится «с».',
+    );
+    english(
+      135,
+      'I met',
+      'я встретил',
+      'I met',
+      'ich traf',
+      'j’ai rencontré',
+      'ik ontmoette',
+      'I saw someone in person.',
+      'Met — форма прошедшего времени от meet.',
+    );
+    english(
+      136,
+      'the',
+      'определённый артикль',
+      'the',
+      'der / die / das',
+      'le / la',
+      'de / het',
+      'Points to a particular person or place.',
+      'Перед существительным показывает, что речь идёт о конкретном человеке или месте.',
+    );
+    english(
+      137,
+      'broker|the broker',
+      'посредник',
+      'broker',
+      'Makler',
+      'courtier',
+      'makelaar',
+      'A person who arranges deals between buyers and sellers.',
+      'Это человек, который помогает заключить сделку.',
+    );
+    english(
+      138,
+      'by',
+      'у',
+      'by',
+      'am',
+      'près de',
+      'bij',
+      'Near or next to something.',
+      'Обозначает место встречи рядом с каналом.',
+    );
+    english(
+      139,
+      'canal|the canal',
+      'канал',
+      'canal',
+      'Kanal',
+      'canal',
+      'gracht',
+      'A man-made waterway.',
+      'Здесь речь о городском водном канале.',
+    );
+    english(
+      140,
+      'by the canal',
+      'у канала',
+      'by the canal',
+      'am Kanal',
+      'près du canal',
+      'bij de gracht',
+      'Next to the canal.',
+      'By указывает на место встречи.',
+    );
+    english(
+      141,
+      'met the broker|I met the broker',
+      'встретил посредника',
+      'met the broker',
+      'traf den Makler',
+      'ai rencontré le courtier',
+      'ontmoette de makelaar',
+      'Saw the broker in person.',
+    );
+    german(142, 'ich', 'я', 'I', 'ich', 'je', 'ik', 'Die sprechende Person.');
+    german(
+      143,
+      'treffen|traf',
+      'встретил',
+      'met',
+      'traf',
+      'ai rencontré',
+      'ontmoette',
+      'Jemandem begegnen.',
+      'Traf — прошедшее время от treffen.',
+    );
+    german(
+      144,
+      'den',
+      'определённый артикль',
+      'the',
+      'den',
+      'le',
+      'de',
+      'Artikel im Akkusativ.',
+      'Здесь указывает, кого именно встретил рассказчик.',
+    );
+    german(
+      145,
+      'Makler|den Makler',
+      'посредник',
+      'broker',
+      'Makler',
+      'courtier',
+      'makelaar',
+      'Jemand, der Geschäfte vermittelt.',
+      'Человек, который помогает сторонам заключить сделку.',
+    );
+    german(
+      146,
+      'am',
+      'у',
+      'by',
+      'am',
+      'près de',
+      'bij',
+      'Kurz für an dem.',
+      'Сокращение от an dem перед названием места.',
+    );
+    german(147, 'Kanal', 'канал', 'canal', 'Kanal', 'canal', 'gracht', 'Ein künstlicher Wasserweg.');
+    german(
+      148,
+      'am Kanal',
+      'у канала',
+      'by the canal',
+      'am Kanal',
+      'près du canal',
+      'bij de gracht',
+      'Direkt neben dem Kanal.',
+    );
+    german(
+      149,
+      'Ich traf',
+      'я встретил',
+      'I met',
+      'ich traf',
+      'j’ai rencontré',
+      'ik ontmoette',
+      'Ich bin jemandem begegnet.',
+    );
+    german(
+      150,
+      'traf den Makler|Ich traf den Makler',
+      'встретил посредника',
+      'met the broker',
+      'traf den Makler',
+      'ai rencontré le courtier',
+      'ontmoette de makelaar',
+      'Dem Makler begegnet sein.',
+    );
+    dutch(
+      151,
+      lines[0],
+      'Я кофейный брокер и живу на Лаурирграхт, 37.',
+      'I am a coffee broker and live at 37 Lauriergracht.',
+      'Ich bin Kaffeemakler und wohne an der Lauriergracht 37.',
+      'Je suis courtier en café et j’habite au 37 Lauriergracht.',
+      lines[0],
+      'De verteller noemt zijn beroep en adres.',
+    );
+    dutch(
+      152,
+      lines[1],
+      'Они тоже кофейные брокеры, но их адрес вам знать незачем.',
+      'They too are coffee brokers, but you need not know their address.',
+      'Auch sie sind Kaffeemakler, doch ihre Adresse brauchen Sie nicht zu wissen.',
+      'Eux aussi sont courtiers en café, mais vous n’avez pas besoin de connaître leur adresse.',
+      lines[1],
+      'De verteller noemt het beroep van zijn concurrenten, maar niet hun adres.',
+    );
+    dutch(
+      153,
+      lines[2],
+      'Я говорил с посредником.',
+      'I spoke with the broker.',
+      'Ich sprach mit dem Makler.',
+      'J’ai parlé avec le courtier.',
+      lines[2],
+      'Ik heb een gesprek met de makelaar gehad.',
+    );
+    for (const [lang, i, own] of [
+      ['en', 3, 'The speaker saw the broker near the canal.'],
+      ['de', 4, 'Die Begegnung mit dem Makler fand am Kanal statt.'],
+    ])
+      add(
+        lang,
+        200 + i,
+        lines[i],
+        'Я встретил посредника у канала.',
+        lines[3],
+        lines[4],
+        'J’ai rencontré le courtier près du canal.',
+        'Ik ontmoette de makelaar bij de gracht.',
+        own,
+      );
+
+    // A second catalogue sense is offered only for an isolated, ambiguous lookup.
+    const housing = {
+      key: 300,
+      lang: 'nl',
+      head: 'makelaar',
+      ru: 'риелтор',
+      en: 'real estate agent',
+      de: 'Immobilienmakler',
+      fr: 'agent immobilier',
+      nl: 'woningmakelaar',
+      own: 'Iemand die bemiddelt bij de verkoop of verhuur van woningen.',
+      why: 'Посредник при покупке, продаже или аренде жилья.',
+    };
+    records.set(housing.key, housing);
+    // The demo uses a finite local lexicon. No page-wide language or previous selection.
+    const languages = ['nl', 'en', 'de'];
+    function resolve(text, sentence) {
+      const direct = languages.map((l) => index.get(l + '/' + norm(text))).filter(Boolean);
+      if (norm(text) === 'makelaar' && norm(text) === norm(sentence)) return [...direct, housing];
+      if (direct.length <= 1) return direct;
+      const cues = words(sentence).filter((w) => !words(text).includes(w));
+      const scores = direct.map((entry) => cues.filter((w) => index.has(entry.lang + '/' + w)).length);
+      const winners = direct.filter((_, i) => scores[i] === Math.max(...scores));
+      return winners.length === 1 && Math.max(...scores) > 0 ? winners : direct;
+    }
+    const spans = [],
+      rows = [];
+    const parts = (str) => Array.from(str.matchAll(/[\p{L}\p{M}\p{N}]+/gu));
+    let focus,
+      active,
+      detail = '',
+      menu = '',
+      sheet = '',
+      theme = '',
+      targets = ['ru', 'en'],
+      saved = new Map(),
+      sessionGrant = false,
+      connected = true,
+      ready = false;
+    const libraryName = 'Мои слова и фразы';
+    const today = (d = new Date()) =>
+      [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join(
+        '-',
+      );
+
+    function remember() {
+      const host = window.openai;
+      if (host?.setWidgetState)
+        host
+          .setWidgetState({ modelContent: { targets, theme }, privateContent: { saved: [...saved] } })
+          .catch(() => {});
+    }
+    function restore(data) {
+      const m = data?.modelContent;
+      if (!m) return;
+      if (Array.isArray(m.targets) && m.targets.length && m.targets.every((t) => Object.hasOwn(names, t)))
+        targets = [...new Set(m.targets)];
+      theme = ['light', 'dark'].includes(m.theme) ? m.theme : '';
+      if (!connected) {
+        targets = targets.filter((t) => t !== 'own');
+        if (!targets.length) targets = ['ru'];
+      }
+      if (Array.isArray(data.privateContent?.saved))
+        saved = new Map(
+          data.privateContent.saved.filter(
+            (pair) => Array.isArray(pair) && records.has(pair[0]) && /^\d{4}-\d{2}-\d{2}$/.test(pair[1]),
+          ),
+        );
+      root.style.colorScheme = theme || 'light dark';
+    }
+    function fromLine(i, a, b) {
+      const matches = parts(lines[i]);
+      return {
+        text: lines[i].slice(matches[a].index, matches[b].index + matches[b][0].length),
+        line: i,
+        a,
+        b,
+        sentence: lines[i],
+      };
+    }
+    function paint() {
+      for (const [i, row] of spans.entries())
+        row.forEach((s, j) => {
+          const parent = focus.parent || focus;
+          s.classList.toggle('on', i === parent.line && j >= parent.a && j <= parent.b);
+          s.classList.toggle('inner', !!focus.parent && i === focus.line && j === focus.a);
+        });
+    }
+    function clearMenu() {
+      const toggler = menu === 'languages' ? $('lang') : $('menu');
+      toggler.setAttribute('aria-expanded', 'false');
+      $('popup').hidden = true;
+      $('popup').replaceChildren();
+      menu = '';
+    }
+    function read(next, translated) {
+      ready = translated ?? !!(
+        (next === focus && ready) ||
+        next.fromList ||
+        next.chosen ||
+        next.parent ||
+        focus?.parent === next ||
+        next.manual ||
+        (sessionGrant && next.line != null)
+      );
+      clearMenu();
+      sheet = '';
+      detail = '';
+      focus = next;
+      paint();
+      $('read').hidden = false;
+      $('page').hidden = true;
+      $('page').replaceChildren();
+      answer();
+    }
+    function selectRange() {
+      const selection = window.getSelection();
+      if (
+        !selection.rangeCount ||
+        selection.isCollapsed ||
+        !book.contains(selection.anchorNode) ||
+        !book.contains(selection.focusNode)
+      )
+        return false;
+      const range = selection.getRangeAt(0);
+      const hits = [];
+      for (const [i, row] of spans.entries()) {
+        if (!range.intersectsNode(rows[i])) continue;
+        const indices = row
+          .map((s, j) =>
+            range.intersectsNode(s.firstChild) &&
+            !(range.startContainer === s.firstChild && range.startOffset === s.textContent.length) &&
+            !(range.endContainer === s.firstChild && range.endOffset === 0)
+              ? j
+              : -1,
+          )
+          .filter((j) => j !== -1);
+        if (indices.length) hits.push(fromLine(i, indices[0], indices.at(-1)));
+      }
+      if (!hits.length) return false;
+      selection.removeAllRanges();
+      if (hits.length === 1) read(hits[0]);
+      else read({ text: 'Несколько предложений', hits });
+      return true;
+    }
+    lines.forEach((str, i) => {
+      const p = el('p');
+      let pos = 0;
+      const row = [];
+      for (const [j, m] of parts(str).entries()) {
+        const s = el('span', '', m[0]);
+        s.dataset.word = i + '-' + j;
+        p.append(str.slice(pos, m.index), s);
+        pos = m.index + m[0].length;
+        row.push(s);
+      }
+      p.append(str.slice(pos));
+      spans.push(row);
+      rows.push(p);
+      $(i < 2 ? 'lines' : 'notes').append(p);
+    });
+    const book = root.querySelector('article');
+    let justDragged = false;
+    book.addEventListener('pointerdown', () => {
+      justDragged = false;
+    });
+    book.addEventListener('pointerup', (e) => {
+      if (e.pointerType !== 'touch') justDragged = selectRange();
+    });
+    book.addEventListener('click', (e) => {
+      if (justDragged || selectRange()) return;
+      const [i, j] = (e.target.dataset.word || '').split('-').map(Number);
+      if (j != null) {
+        if (connected && ready && focus.line === i && focus.a !== focus.b && j >= focus.a && j <= focus.b)
+          openWord(j - focus.a);
+        else read(fromLine(i, j, j));
+      }
+    });
+    document.addEventListener('selectionchange', () => {
+      if (!matchMedia('(pointer:coarse)').matches) return;
+      const s = window.getSelection();
+      if (!s.isCollapsed && book.contains(s.anchorNode) && book.contains(s.focusNode)) {
+        clearTimeout(book.touch);
+        book.touch = setTimeout(() => {
+          justDragged = selectRange();
+        }, 650);
+      }
+    });
+    function header() {
+      const label = targets.map((t) => (t === 'own' ? 'Смысл' : t.toUpperCase())).join(' · ');
+      $('lang').replaceChildren(
+        document.createTextNode(
+          targets.length > 3
+            ? targets
+                .slice(0, 2)
+                .map((t) => (t === 'own' ? 'Смысл' : t.toUpperCase()))
+                .join(' · ') +
+                ' +' +
+                (targets.length - 2)
+            : label,
+        ),
+        icon('down'),
+      );
+      $('lang').setAttribute('aria-label', 'Языки ответа — ' + targets.map((t) => names[t]).join(', '));
+      $('menu').replaceChildren(icon('more'));
+    }
+    // Each group refers to positions in the source, independently of target order.
+    // Support discontinuous mappings (behoeft ... niet), omitted articles and repeated words.
+    const bookMaps = [
+      {
+        ru: '0:я|2,3,4:кофейный брокер|5:и|6:живу|7:на|9:Лаурирграхт|10:№|11:37',
+        en: '0:I|1:am|2,3,4:a coffee broker|5:and|6:live|7:at|11:37|9:Lauriergracht',
+        de: '0:ich|1:bin|2,3,4:Kaffeemakler|5:und|6:wohne|7,8:an der|9:Lauriergracht|11:37',
+        fr: '0:je|1:suis|2,3,4:courtier en café|5:et|6:j’habite|7,8:au|11:37|9:Lauriergracht',
+        own: '0:ik|1:ben|2,3,4:koffiemakelaar|5:en|6:woon|7:op|8:de|9:Lauriergracht|10:nummer|11:37',
+      },
+      {
+        ru: '0:они|2:тоже|3,4,5:кофейные брокеры|6:но|7:их|8:адрес|10:вам|12,13:знать|9,11:незачем',
+        en: '0:they|1:are|2:also|3,4,5:coffee brokers|6:but|10:you|9:need|11:not|12,13:know|7:their|8:address',
+        de: '0:das|1:sind|2:auch|3,4,5:Kaffeemakler|6:aber|7:ihre|8:Adresse|9:brauchen|10:Sie|11:nicht|12:zu|13:wissen',
+        fr: '0:eux|2:aussi|1:sont|3,4,5:courtiers en café|6:mais|10:vous|9,11:n’avez pas besoin|12,13:de connaître|7:leur|8:adresse',
+        own: '0:dat|1:zijn|2:ook|3,4,5:koffiemakelaars|6:maar|7:hun|8:adres|9:hoef|10:je|11:niet|12:te|13:weten',
+      },
+      {
+        ru: '0:я|1:говорил|2:с|4:посредником',
+        en: '0:I|1:spoke|2:with|3:the|4:broker',
+        de: '0:ich|1:sprach|2:mit|3:dem|4:Makler',
+        fr: '0:j’ai|1:parlé|2:avec|3:le|4:courtier',
+        own: '0:ik|1:had een gesprek|2:met|3:de|4:makelaar',
+      },
+      {
+        ru: '0:я|1:встретил|3:посредника|4:у|6:канала',
+        de: '0:ich|1:traf|2:den|3:Makler|4,5:am|6:Kanal',
+        fr: '0:j’ai|1:rencontré|2:le|3:courtier|4:près|5:du|6:canal',
+        nl: '0:ik|1:ontmoette|2:de|3:makelaar|4:bij|5:de|6:gracht',
+        own: '0:I|1:saw|2:the|3:broker|4:near|5:the|6:canal',
+      },
+      {
+        ru: '0:я|1:встретил|3:посредника|4:у|5:канала',
+        en: '0:I|1:met|2:the|3:broker|4:by the|5:canal',
+        fr: '0:j’ai|1:rencontré|2:le|3:courtier|4:près du|5:canal',
+        nl: '0:ik|1:ontmoette|2:de|3:makelaar|4:bij de|5:gracht',
+        own: '0:ich|1:begegnete|2:dem|3:Makler|4:am|5:Kanal',
+      },
+    ];
+    function sliceTranslation(line, a, b, target) {
+      const covered = (i) => i >= a && i <= b;
+      const out = [];
+      const emit = (s, ids = []) => out.push({ text: s, ids: ids.map((i) => i - a) });
+      const endCut = line === 1 && covered(9) && !covered(11);
+      const coffee = line === 0 ? 2 : 3;
+      for (const field of bookMaps[line][target].split('|')) {
+        const [keys, text] = field.split(':');
+        const all = keys.split(',').map(Number),
+          ids = all.filter(covered);
+        if (!ids.length) continue;
+        if (line <= 1 && all.length === 3 && all[0] === coffee && ids.length !== 3) {
+          const broker =
+            line === 0
+              ? ['посредник', 'broker', 'Makler', 'courtier', 'makelaar']
+              : ['посредники', 'brokers', 'Makler', 'courtiers', 'makelaars'];
+          const forms = [
+            broker,
+            ['по торговле', 'in', 'im Bereich', 'en', 'in'],
+            ['кофе', 'coffee', 'Kaffee', 'café', 'koffie'],
+          ];
+          const n = ['ru', 'en', 'de', 'fr', 'own'].indexOf(target);
+          for (const i of ids) emit(forms[i - coffee][n], [i]);
+          continue;
+        }
+        if (line === 1 && all.includes(9) && endCut) {
+          if (target === 'en' && !covered(10)) emit('…');
+          emit({ ru: 'нужно', en: 'need', de: 'brauchen', fr: 'avez besoin', own: 'hoef' }[target], [9]);
+          if (target === 'en' || target === 'fr') emit('…');
+          continue;
+        }
+        if (ids.length !== all.length) {
+          if (line === 1 && all.includes(11)) {
+            emit(target === 'fr' ? 'ne … pas' : 'не', ids);
+            continue;
+          }
+          if (line === 1 && all.includes(13) && ids[0] === 12) {
+            if (target === 'fr') emit('de', ids);
+            continue;
+          }
+          if (line === 1 && all.includes(13) && ids[0] === 13) {
+            emit(target === 'fr' ? 'connaître' : text, ids);
+            continue;
+          }
+          if (target === 'de') emit(ids[0] === all[0] ? 'an' : 'dem', ids);
+          else if (target === 'fr') emit(ids[0] === all[0] ? 'à' : 'le', ids);
+          continue;
+        }
+        if (line === 1 && target === 'ru' && ids[0] === 0 && b === 1) {
+          emit('это они', [0, 1]);
+          continue;
+        }
+        if (line === 1 && target === 'ru' && ids[0] === 10 && a === 10) {
+          emit('вы', ids);
+          continue;
+        }
+        if (line === 1 && ids[0] === 6 && out.length) out.at(-1).text += ',';
+        if (line === 0 && ids[0] === 10 && out.length && target === 'ru') out.at(-1).text += ',';
+        if (line === 0 && target === 'en' && ids[0] === 2 && !covered(1)) emit('coffee broker', ids);
+        else emit(text, ids);
+      }
+      if (endCut && !['en', 'fr'].includes(target)) out.at(-1).text += '…';
+      if (line === 1 && b === 11 && a <= 9 && target === 'ru') out.at(-1).text += '…';
+      if (!out.length) emit('…');
+      return out;
+    }
+    const slices = new Map();
+    function preparePhrases() {
+      for (const [line, str] of lines.entries()) {
+        const lang = ['nl', 'nl', 'nl', 'en', 'de'][line],
+          count = parts(str).length;
+        for (let a = 0; a < count - 1; a++)
+          for (let b = a + 1; b < count; b++) {
+            const hit = fromLine(line, a, b),
+              key = 1000 + line * 1000 + a * 30 + b;
+            const original = index.get(lang + '/' + norm(hit.text));
+            const item = { lang, key, head: hit.text, source: hit, aligned: {}, why: original?.why };
+            for (const target of Object.keys(bookMaps[line])) {
+              const units = sliceTranslation(line, a, b, target);
+              if (a === 0 && b === count - 1) {
+                units[0].text = units[0].text.slice(0, 1).toUpperCase() + units[0].text.slice(1);
+                units.at(-1).text += '.';
+              }
+              item.aligned[target] = units;
+              item[target] = units.map((u) => u.text).join(' ');
+            }
+            if (line === 1 && a <= 9 && b >= 9) {
+              item.why =
+                b < 11
+                  ? 'За выделением осталось niet («не»). Вместе с ним behoeft означает «не нужно».'
+                  : b === 13
+                    ? 'Здесь behoeft … niet значит «не нужно». Рассказчик не хочет называть адрес.'
+                    : 'Behoeft … niet значит «не нужно».';
+            }
+            if (line === 1 && a === 7 && b === 8) item.why = 'Hun указывает на других кофейных брокеров.';
+            if (original && original.key === 100) {
+              item.key = original.key;
+              item.head = original.head;
+            } else records.set(key, item);
+            slices.set(line + '/' + a + '/' + b, item);
+            if (!original || original.head === hit.text || norm(hit.text) === 'hun adres')
+              index.set(lang + '/' + norm(hit.text), item);
+          }
+      }
+    }
+    const tip = el('div', 'gloss');
+    tip.id = 'px-gloss';
+    tip.hidden = true;
+    tip.setAttribute('role', 'tooltip');
+    root.querySelector('.px-layout').append(tip);
+    let highlighted;
+    function dismiss() {
+      if (highlighted) highlighted.removeAttribute('aria-describedby');
+      highlighted = null;
+      tip.hidden = true;
+      root.querySelectorAll('.linked').forEach((e) => e.classList.remove('linked'));
+    }
+    function entryFor(j) {
+      const tokens = parts(focus.text);
+      const word = tokens[j][0];
+      const child =
+        focus.line != null
+          ? fromLine(focus.line, focus.a + j, focus.a + j)
+          : { text: word, sentence: focus.sentence || focus.text };
+      const found = resolve(word, child.sentence);
+      return { child, word, item: found.length === 1 ? found[0] : null };
+    }
+    function preview(node, j, ids = [j]) {
+      if (!connected || !ready || menu || sheet || !active || !node.isConnected) return;
+      const { item } = entryFor(j);
+      if (!item) return;
+      dismiss();
+      highlighted = node;
+      node.setAttribute('aria-describedby', 'px-gloss');
+      for (const e of root.querySelectorAll('[data-links]'))
+        if (e.dataset.links.split(',').some((k) => ids.includes(Number(k)))) e.classList.add('linked');
+      if (focus.line != null) for (const id of ids) spans[focus.line][focus.a + id].classList.add('linked');
+      const group = ids.length > 1;
+      const title = ids
+        .map((n, i) => (i === 0 ? '' : n === ids[i - 1] + 1 ? ' ' : ' … ') + entryFor(n).word)
+        .join('');
+      tip.replaceChildren(el('strong', '', title));
+      for (const k of new Set(targets.map((t) => (t === item.lang ? 'own' : t)))) {
+        const row = el('div', 'gloss-row');
+        const mapped = active.aligned?.[k]
+          ?.filter((u) => u.ids.some((id) => ids.includes(id)))
+          .map((u) => u.text)
+          .join(' ');
+        row.append(
+          el('span', 'label', (k === 'own' ? item.lang : k).toUpperCase()),
+          el('span', '', group && mapped ? mapped : item[k]),
+        );
+        tip.append(row);
+      }
+      tip.hidden = false;
+      const r = node.getBoundingClientRect(),
+        box = tip.offsetParent.getBoundingClientRect();
+      const left = Math.max(
+        9,
+        Math.min(box.width - tip.offsetWidth - 9, r.left - box.left + r.width / 2 - tip.offsetWidth / 2),
+      );
+      const above = r.top - box.top - tip.offsetHeight - 9;
+      tip.style.left = left + 'px';
+      tip.style.top =
+        (above > 4 ? above : Math.min(box.height - tip.offsetHeight - 6, r.bottom - box.top + 8)) + 'px';
+    }
+    function wire(node, ids) {
+      if (!ids.length) return;
+      node.dataset.links = ids.join(',');
+      const show = () => preview(node, ids[0], ids);
+      node.addEventListener('mouseenter', show);
+      node.addEventListener('mouseleave', dismiss);
+      node.addEventListener('focus', show);
+      node.addEventListener('blur', dismiss);
+    }
+    function renderUnits(meaning, units) {
+      meaning.replaceChildren();
+      units.forEach(({ text, ids }, n) => {
+        if (n) meaning.append(' ');
+        if (!ids.length) {
+          meaning.append(text);
+          return;
+        }
+        const b = btn(
+          text,
+          () => {
+            if (ids.length === 1) openWord(ids[0]);
+            else if (
+              focus.line != null &&
+              ids.at(-1) - ids[0] + 1 === ids.length &&
+              ids.length < parts(focus.text).length
+            )
+              read({ ...fromLine(focus.line, focus.a + ids[0], focus.a + ids.at(-1)), parent: focus });
+            else preview(b, ids[0], ids);
+          },
+          'translated-word',
+        );
+        wire(b, ids);
+        meaning.append(b);
+      });
+    }
+    function openWord(j) {
+      const { child } = entryFor(j);
+      read({ ...child, parent: focus });
+    }
+
+    function heading() {
+      const h = el('h2'),
+        list = parts(focus.text);
+      let at = 0;
+      if (focus.text.length > 55) h.classList.add('long');
+      if (!connected || !ready || list.length < 2 || focus.hits) h.textContent = focus.text;
+      else {
+        for (const [j, m] of list.entries()) {
+          const b = btn(m[0], () => openWord(j), 'token');
+          wire(b, [j]);
+          h.append(focus.text.slice(at, m.index), b);
+          at = m.index + m[0].length;
+        }
+        h.append(focus.text.slice(at));
+      }
+      if (active && list.length === 1 && norm(active.head) !== norm(focus.text))
+        h.append(el('span', 'lemma', '  ·  ' + active.head));
+      return h;
+    }
+    function choice(item, example) {
+      const b = btn(
+        item[targets[0] === item.lang ? 'own' : targets[0]],
+        () => read({ ...focus, chosen: item.key }),
+        'item',
+      );
+      b.append(el('small', '', example));
+      return b;
+    }
+    function answer() {
+      dismiss();
+      header();
+      controls();
+      if (!ready && !focus.hits) {
+        active = null;
+        $('answer').replaceChildren(heading());
+        $('actions').hidden = true;
+        $('detail').replaceChildren();
+        $('detail').append(btn('Перевести', () => read(focus, true), 'action solid'));
+        return;
+      }
+      const slice = slices.get([focus.line, focus.a, focus.b].join('/'));
+      const results = slice
+        ? [slice]
+        : focus.chosen
+          ? [records.get(focus.chosen)]
+          : resolve(focus.text, focus.sentence || '');
+      active = results.length === 1 ? results[0] : null;
+      const out = $('answer');
+      out.classList.toggle('guest', !connected);
+      out.replaceChildren(heading());
+      $('actions').replaceChildren();
+      $('detail').replaceChildren();
+      $('actions').hidden = !active;
+      if (focus.hits) {
+        out.append(el('p', 'sense', 'Какую часть разобрать?'));
+        for (const hit of focus.hits) out.append(btn(hit.text, () => read(hit), 'item'));
+        return;
+      }
+      if (results.length > 1) {
+        out.append(el('p', 'sense', 'Какой смысл подходит?'));
+        for (const item of results) {
+          const example =
+            norm(focus.text) === 'makelaar'
+              ? item === housing
+                ? 'Een makelaar verkoopt ons huis.'
+                : lines[0]
+              : item.lang === 'nl'
+                ? lines[2]
+                : lines[3];
+          out.append(choice(item, example));
+        }
+        return;
+      }
+      if (!active) {
+        out.append(
+          el('p', 'sense', 'На устройстве нет такого значения.'),
+
+          btn('Изменить текст', () => manual(focus.text), 'quiet', 'paste'),
+        );
+        return;
+      }
+      const used = new Set();
+      for (const target of targets) {
+        const k = connected && target === active.lang ? 'own' : target;
+        if (used.has(k)) continue;
+        used.add(k);
+        const primary = used.size === 1;
+        const row = el('div', 'result' + (primary ? ' lead' : ''));
+        const code = k === 'own' ? active.lang : k;
+        let str = !connected && k === active.lang ? focus.text : active[k],
+          why = active.why;
+        if (norm(focus.text) === 'hun adres')
+          str = { ru: 'их адрес', en: 'their address', de: 'ihre Adresse', fr: 'leur adresse' }[k] || str;
+        const plural = norm(focus.text).startsWith('makelaars');
+        if (plural && active !== housing && !active.aligned) {
+          const group = words(focus.text).length > 1;
+          const plurals = {
+            ru: group ? 'кофейные брокеры' : 'посредники',
+            en: group ? 'coffee brokers' : 'brokers',
+            de: group ? 'Kaffeemakler' : 'Makler',
+            fr: group ? 'courtiers en café' : 'courtiers',
+            nl: group ? 'koffiemakelaars' : 'makelaars',
+          };
+          str = plurals[k] || str;
+          why = 'Рассказчик говорит о других посредниках. Makelaars — множественное число от makelaar.';
+        }
+        if (active.head === 'zijn' && norm(focus.text) !== 'zijn') {
+          const singular = norm(focus.text) === 'ben';
+          str =
+            {
+              ru: singular ? 'быть' : 'являются',
+              en: singular ? 'am' : 'are',
+              de: singular ? 'bin' : 'sind',
+              fr: singular ? 'suis' : 'sont',
+            }[k] || str;
+        }
+        if (focus.line === 2 && active.head === 'makelaar')
+          why = 'Met de makelaar значит «с посредником». Для сделки он сводит продавца с покупателем.';
+        const content = el('div'),
+          meaning = el('div', 'meaning', str);
+        if (connected && active.aligned) renderUnits(meaning, active.aligned[k]);
+        meaning.lang = code;
+        content.append(meaning);
+        if (connected && k === 'ru' && why) content.append(el('div', 'sense', why));
+        row.append(el('div', 'label', code.toUpperCase()), content);
+        out.append(row);
+      }
+      actions();
+    }
+    function actions() {
+      if (!connected) {
+        $('actions').replaceChildren(
+          btn('Сохранить', () => connect(true), 'action solid', 'bookmark'),
+          btn('С пояснением', () => connect(false), 'quiet', 'next'),
+        );
+        return;
+      }
+      const kept = saved.has(active.key);
+      const b = btn(
+        kept ? 'Сохранено' : 'Сохранить',
+        () => {
+          if (!kept) {
+            saved.set(active.key, today());
+            remember();
+          }
+          detail = kept && detail === 'kept' ? '' : 'kept';
+          actions();
+        },
+        'action ' + (kept ? 'saved' : 'solid'),
+        kept ? 'done' : 'bookmark',
+      );
+      $('actions').replaceChildren(b);
+      if (focus.parent) $('actions').prepend(btn('К фразе', () => read(focus.parent), 'quiet', 'back'));
+      if (focus.original) $('actions').hidden = true;
+      const area = $('detail');
+      area.replaceChildren();
+      if (detail === 'kept') {
+        area.append(
+          el('p', 'muted', 'Сохранено в 2000nl'),
+          btn(libraryName, () => listPage(), 'quiet', 'bookmark'),
+          btn(
+            'Отменить',
+            () => {
+              saved.delete(active.key);
+              detail = '';
+              remember();
+              actions();
+            },
+            'quiet',
+          ),
+        );
+      }
+    }
+    function controls() {
+      const row = $('back');
+      row.replaceChildren();
+      const whole = focus.parent || focus;
+      if (whole.original) {
+        row.append(btn('К выделению', () => read(whole.original, whole.wasReady || sessionGrant), 'scope', 'back'));
+      } else if (focus.line != null && (focus.a !== 0 || focus.b !== spans[focus.line].length - 1)) {
+        const expand = btn('Всё предложение ↗', () => {
+          const line = fromLine(focus.line, 0, spans[focus.line].length - 1);
+          read({ ...line, text: lines[focus.line], original: focus, wasReady: ready }, true);
+        }, 'scope');
+        expand.setAttribute('aria-label', 'Всё предложение');
+        row.append(expand);
+      } else if (focus.fromList) row.append(btn('К сохранённым', listPage, 'scope', 'back'));
+      if (focus.line != null) {
+        const mode = btn('Автоперевод', () => {
+          sessionGrant = !sessionGrant;
+          mode.setAttribute('aria-checked', String(sessionGrant));
+          if (!ready && sessionGrant) {
+            read(focus, true);
+            $('back').querySelector('.mode').focus({preventScroll: true});
+          }
+        }, 'mode');
+        mode.setAttribute('role', 'switch');
+        mode.setAttribute('aria-checked', String(sessionGrant));
+        mode.setAttribute('aria-describedby', 'px-policy');
+        row.append(mode);
+      }
+      const note = el('div', 'policy');
+      note.id = 'px-policy';
+      note.hidden = true;
+      if (focus.line != null)
+        note.append(el('p', '', 'Автоперевод действует на gutenberg.org, пока открыта панель.'));
+      note.append(el('p', '', connected
+        ? '2000nl передаёт ИИ выделение и предложение для контекста. Ответ хранится в 2000nl 30 дней.'
+        : 'Google получает только текст, который вы переводите.'));
+      const info = btn('', () => {
+        note.hidden = !note.hidden;
+        info.setAttribute('aria-expanded', String(!note.hidden));
+      }, 'info');
+      info.setAttribute('aria-label', 'Как работает перевод');
+      info.setAttribute('aria-expanded', 'false');
+      info.setAttribute('aria-controls', note.id);
+      info.append(el('span', '', 'i'));
+      row.append(info, note);
+    }
+    function popup(kind, title) {
+      dismiss();
+      clearMenu();
+      menu = kind;
+      const node = $('popup');
+      node.hidden = false;
+      node.setAttribute('aria-label', title);
+      $(kind === 'languages' ? 'lang' : 'menu').setAttribute('aria-expanded', 'true');
+      return node;
+    }
+    function langs(
+      focusCode,
+      order = [...targets, ...Object.keys(names).filter((k) => !targets.includes(k))],
+    ) {
+      const p = popup('languages', 'Языки ответа');
+      p.append(el('div', 'caption', 'Показывать в ответе'));
+
+      for (const k of order) {
+        if (!connected && k === 'own') continue;
+        const row = el('div', 'checkline'),
+          label = el('label'),
+          input = el('input');
+        input.type = 'checkbox';
+        input.value = k;
+        input.checked = targets.includes(k);
+        input.disabled = input.checked && targets.length === 1;
+        input.onchange = () => {
+          targets = input.checked ? [...targets, k] : targets.filter((v) => v !== k);
+          detail = '';
+          answer();
+          langs(k, order);
+          remember();
+        };
+        label.append(input, document.createTextNode(names[k]));
+        row.append(label);
+        if (k === targets[0]) row.append(el('span', 'first', 'Первым'));
+        if (targets.indexOf(k) > 0) {
+          const move = btn(
+            '',
+            () => {
+              targets = [k, ...targets.filter((v) => v !== k)];
+              answer();
+              langs(k, order);
+              remember();
+            },
+            '',
+            'up',
+          );
+          move.setAttribute('aria-label', 'Показать первым — ' + names[k]);
+          row.append(move);
+        }
+        p.append(row);
+        if (k === focusCode && !input.disabled) input.focus({ preventScroll: true });
+      }
+    }
+    function isDark() {
+      return theme ? theme === 'dark' : matchMedia('(prefers-color-scheme:dark)').matches;
+    }
+    function options() {
+      const p = popup('options', 'Меню Pontix');
+      p.append(
+        connected
+          ? btn(libraryName, () => listPage(), 'option', 'bookmark')
+          : btn('Войти в 2000nl', () => connect(false), 'option', 'next'),
+        btn('Вставить текст', () => manual(), 'option', 'paste'),
+        el('div', 'sep'),
+        btn(
+          isDark() ? 'Дневная тема' : 'Ночная тема',
+          () => {
+            theme = isDark() ? 'light' : 'dark';
+            root.style.colorScheme = theme;
+            clearMenu();
+            remember();
+          },
+          'option',
+          isDark() ? 'sun' : 'moon',
+        ),
+        ...(connected ? [btn('Выйти из 2000nl', signOut, 'option', 'next')] : []),
+      );
+    }
+    function signOut() {
+      const p = page('Выйти из 2000nl?');
+      p.append(
+        el('p', '', 'Слова останутся в аккаунте. После выхода будет доступен обычный перевод.'),
+        btn(
+          'Выйти',
+          () => {
+            connected = false;
+            ready = false;
+            sessionGrant = false;
+            targets = targets.filter((t) => t !== 'own');
+            if (!targets.length) targets = ['ru'];
+            read(fromLine(1, 6, 13));
+          },
+          'action',
+        ),
+      );
+    }
+    function page(label) {
+      clearMenu();
+      sheet = label;
+      $('read').hidden = true;
+      const node = $('page');
+      node.hidden = false;
+      node.replaceChildren(
+        btn('К чтению', () => read(focus), 'quiet', 'back'),
+        el('h3', '', label),
+      );
+      return node;
+    }
+    function listPage() {
+      const p = page(libraryName),
+        list = el('div');
+      p.append(
+        el('p', 'muted', 'Слова хранятся в 2000nl. Здесь видны недавние сохранения из этого браузера.'),
+      );
+      if (!saved.size) {
+        p.append(el('p', '', 'Нажмите «Сохранить» под переводом, и слово появится здесь.'));
+        return;
+      }
+      const line = el('div', 'date-line'),
+        period = el('select'),
+        date = el('input');
+      period.setAttribute('aria-label', 'Когда сохранили');
+      for (const [key, name] of [
+        ['all', 'За всё время'],
+        ['today', 'Сегодня'],
+        ['week', 'За 7 дней'],
+        ['day', 'Выбрать день…'],
+      ])
+        period.add(new Option(name, key));
+      date.type = 'date';
+      date.max = date.value = today();
+      date.setAttribute('aria-label', 'День сохранения');
+      line.append(period, date);
+      p.append(line, list);
+      function fill() {
+        date.hidden = period.value !== 'day';
+        const start = new Date();
+        start.setDate(start.getDate() - 6);
+        list.replaceChildren();
+        let last = '';
+        for (const [key, d] of [...saved].reverse()) {
+          if (
+            (period.value === 'today' && d !== today()) ||
+            (period.value === 'week' && d < today(start)) ||
+            (period.value === 'day' && d !== date.value)
+          )
+            continue;
+          if (last !== d) {
+            last = d;
+            list.append(
+              el(
+                'h4',
+                'group-date',
+                d === today()
+                  ? 'Сегодня'
+                  : new Date(d + 'T12:00:00').toLocaleDateString('ru-RU', { dateStyle: 'long' }),
+              ),
+            );
+          }
+          const r = records.get(key);
+          const b = btn(r.head, () => read({ text: r.head, chosen: r.key, fromList: true }), 'item');
+          b.append(el('small', '', r.ru));
+          list.append(b);
+        }
+        if (!list.children.length) list.append(el('p', 'sense', 'За это время ничего не сохранено.'));
+      }
+      period.onchange = date.oninput = fill;
+      fill();
+    }
+    function manual(value = '') {
+      const p = page('Вставить текст'),
+        input = el('textarea');
+      input.rows = 3;
+      input.maxLength = 200;
+      input.value = value;
+      input.placeholder = 'Слово или фраза';
+      input.setAttribute('aria-label', 'Слово или фраза');
+      const label = el('label', 'field', 'Останется на устройстве');
+      label.append(input);
+      const run = btn(
+        'Показать смысл',
+        () => {
+          const value = input.value.trim();
+          if (norm(value)) read({ text: value, sentence: value, manual: true });
+        },
+        'action solid',
+      );
+      input.oninput = () => (run.disabled = !norm(input.value));
+      input.oninput();
+      p.append(
+        label,
+        run,
+        el(
+          'p',
+          'muted',
+          'В этом примере доступны слова из отрывка и заметок на полях. Попробуйте «met» без предложения.',
+        ),
+      );
+      input.focus({ preventScroll: true });
+    }
+    function connect(saving) {
+      const p = page(saving ? 'Сохранить в 2000nl' : 'Читать с 2000nl');
+      p.append(
+        el(
+          'p',
+          '',
+          saving
+            ? 'Сохранённые слова и фразы будут доступны в вашем аккаунте.'
+            : 'Узнавайте, почему слово переведено именно так, и сохраняйте нужные значения в личный словарь.',
+        ),
+      );
+      p.append(btn('Попробовать с 2000nl', () => {
+        connected = true;
+        sessionGrant = false;
+        read(focus, true);
+      }, 'action solid'));
+    }
+    $('lang').onclick = () => (menu === 'languages' ? clearMenu() : langs());
+    $('menu').onclick = () => (menu === 'options' ? clearMenu() : options());
+    document.addEventListener('pointerdown', (e) => {
+      if (!$('back').contains(e.target)) $('back').querySelector('.info[aria-expanded=true]')?.click();
+      if (menu && !$('popup').contains(e.target) && !root.querySelector('.top').contains(e.target))
+        clearMenu();
+    });
+    root.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if ($('back').querySelector('.info[aria-expanded=true]')) {
+        $('back').querySelector('.info').click();
+        return;
+      }
+      if (!tip.hidden) {
+        dismiss();
+        return;
+      }
+      if (menu) {
+        const id = menu === 'languages' ? 'lang' : 'menu';
+        clearMenu();
+        $(id).focus({ preventScroll: true });
+      } else if (sheet) read(focus);
+      else if (detail && active) {
+        detail = '';
+        actions();
+      } else if (focus.parent) read(focus.parent);
+    });
+    preparePhrases();
+    for (const [i, row] of spans.entries())
+      row.forEach((s, j) => {
+        s.addEventListener('mouseenter', (e) => {
+          if (e.buttons === 0 && focus.line === i && focus.a !== focus.b && j >= focus.a && j <= focus.b)
+            preview(s, j - focus.a);
+        });
+        s.addEventListener('mouseleave', dismiss);
+      });
+    book.addEventListener('pointerdown', dismiss);
+    restore(window.openai?.widgetState);
+    read(fromLine(1, 6, 13), true);
+    window.addEventListener('openai:set_globals', (e) => {
+      const state = e.detail?.globals?.widgetState;
+      if (state) {
+        restore(state);
+        answer();
+      }
+    });
+  })();
+</script>

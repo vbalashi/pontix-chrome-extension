@@ -113,7 +113,6 @@ let syncRetryCount = 0;
 const MAX_SYNC_RETRIES = 3;
 const SYNC_COOLDOWN_MS = 5000; // 5 seconds between sync attempts
 const SYNC_RETRY_DELAY = [1000, 2000, 5000]; // Exponential backoff delays
-const SELECTION_STORAGE_KEY = 'sidePanel_textSelected';
 const SECRET_STORAGE_KEY = 'translatorSecrets';
 
 // OTP state management
@@ -241,6 +240,7 @@ let currentWord = "";
 let currentSentence = "";
 let translationBoxes = [];
 let translationBoxCounter = 0;
+let boxLayoutRevision = 0;
 
 // Provider display names
 const providerNames = {
@@ -1110,7 +1110,6 @@ async function syncToSupabase() {
         const currentGlobalSettings = getCurrentGlobalSettings();
         
         console.log('🔐 Debug - userPassword available:', !!userPassword);
-        console.log('🔐 Debug - globalSettings.apiKeys:', currentGlobalSettings.apiKeys);
         
         // Check if we have API keys but no password for encryption
         const hasApiKeys = Object.values(currentGlobalSettings.apiKeys || {}).some(key => key && key.trim() !== '');
@@ -1442,6 +1441,7 @@ async function syncFromSupabase() {
                 ...profileSettings,
                 ...globalSettings
             };
+            applyProfileLanguage(profileSettings.sourceLanguage);
             console.log('🔄 Updated settings with current profile translation boxes:', settings.translationBoxes);
         }
         
@@ -1638,7 +1638,7 @@ function loadProfiles() {
     
     if (typeof chrome === 'undefined' || !chrome.storage) {
         console.warn('LoadProfiles: Chrome storage API not available');
-        profiles = { "Default": JSON.parse(JSON.stringify(settings)) };
+        profiles = { "Default": JSON.parse(JSON.stringify(profileSettings)) };
         updateProfileDropdown();
         updateProfilesList();
         return;
@@ -1647,9 +1647,9 @@ function loadProfiles() {
     chrome.storage.sync.get(["translatorProfiles", "currentProfile"], (result) => {
         if (chrome.runtime.lastError) {
             console.error('LoadProfiles: Chrome runtime error:', chrome.runtime.lastError);
-            profiles = { "Default": JSON.parse(JSON.stringify(settings)) };
+            profiles = { "Default": JSON.parse(JSON.stringify(profileSettings)) };
         } else {
-            profiles = result.translatorProfiles || { "Default": JSON.parse(JSON.stringify(settings)) };
+            profiles = result.translatorProfiles || { "Default": JSON.parse(JSON.stringify(profileSettings)) };
             currentProfileName = result.currentProfile || null;
             
             console.log('LoadProfiles: Loaded profiles:', Object.keys(profiles));
@@ -1750,6 +1750,7 @@ function loadProfile(profileName, saveCurrentFirst = true) {
     console.log('LoadProfile: Loaded profile settings for:', profileName);
     console.log('LoadProfile: Translation boxes in loaded profile:', profileSettings.translationBoxes);
     
+    applyProfileLanguage(profileSettings.sourceLanguage);
     // Update UI
     updateSettingsUI();
     restoreTranslationBoxes();
@@ -1885,7 +1886,8 @@ function getCurrentSettings() {
         maxWordCount: maxWordCount,
         debugSelection: debugSelection,
         defaultTargetLanguage: profileSettings.defaultTargetLanguage,
-        translationBoxes: translationBoxes,
+        translationBoxes: personalProvidersEnabled() ? translationBoxes : (settings.translationBoxes || []),
+        sourceLanguage: sourceLanguage.value,
         layoutMode: layoutMode
     };
 }
@@ -2071,8 +2073,6 @@ function debugTranslator() {
     console.log('Current profile:', currentProfileName);
     console.log('Available profiles:', Object.keys(profiles));
     console.log('Profile settings (current):', profileSettings);
-    console.log('Global settings:', globalSettings);
-    console.log('Legacy settings object:', settings);
     console.log('Translation boxes in current profile:', profiles[currentProfileName]?.translationBoxes);
     console.log('Translation boxes in DOM:', translationsContainer ? translationsContainer.children.length : 'Container not found');
     
@@ -2185,7 +2185,71 @@ window.testGemini = testGemini;
 window.testPersistence = testPersistence;
 
 // Initialize the sidebar
-function initializeSidebar() {
+const connectedPanel = createConnectedPanel();
+const personalOptIn = document.getElementById('personal-enabled');
+const sourceLanguage = document.getElementById('source-language');
+let selectionBinding = null;
+
+function personalProvidersEnabled() {
+    return personalOptIn.checked;
+}
+
+function currentSourceLanguage() {
+    if (sourceLanguage.value !== 'auto') return sourceLanguage.value;
+    const hint = selectionBinding?.source?.languageCode || '';
+    return /^([a-z]{2,3})(?:-|$)/i.exec(hint)?.[1].toLowerCase() || '';
+}
+
+function updatePanelSelection() {
+    const auto = sourceLanguage.value === 'auto';
+    const language = currentSourceLanguage();
+    const hint = document.getElementById('source-language-status');
+    if (hint) {
+        hint.textContent = auto && currentWord
+            ? (language ? `Page language: ${languageNames[language] || language}` : 'Choose the source language to search.')
+            : '';
+    }
+    connectedPanel.setSelection(currentWord, currentSentence, language, selectionBinding);
+}
+
+function applyProfileLanguage(language) {
+    if (!language || language === sourceLanguage.value ||
+        !Array.from(sourceLanguage.options).some(option => option.value === language)) return;
+    sourceLanguage.value = language;
+    invalidatePersonalTranslations();
+    geminiRequestQueue.length = 0;
+    updatePanelSelection();
+}
+
+function showPersonalProviders() {
+    document.getElementById('personal-providers').hidden = !personalProvidersEnabled();
+}
+
+async function initializePanelPreferences() {
+    const prefs = await chrome.storage.local.get(['pontixPersonalProviders', 'pontixTranslationService', 'pontixSourceLanguage']);
+    personalOptIn.checked = prefs.pontixPersonalProviders ?? (prefs.pontixTranslationService === 'personal');
+    sourceLanguage.value = prefs.pontixSourceLanguage || 'nl';
+    if (!sourceLanguage.value) sourceLanguage.value = 'nl';
+    showPersonalProviders();
+    personalOptIn.addEventListener('change', () => {
+        invalidatePersonalTranslations();
+        clearTimeout(translationDebounceTimer);
+        translationDebounceTimer = null;
+        geminiRequestQueue.length = 0;
+        showPersonalProviders();
+        restoreTranslationBoxes();
+        chrome.storage.local.set({ pontixPersonalProviders: personalOptIn.checked });
+    });
+    sourceLanguage.addEventListener('change', () => {
+        invalidatePersonalTranslations();
+        geminiRequestQueue.length = 0;
+        updatePanelSelection();
+        if (currentWord && personalProvidersEnabled()) debouncedTranslateAllBoxes();
+        chrome.storage.local.set({ pontixSourceLanguage: sourceLanguage.value });
+    });
+}
+
+async function initializeSidebar() {
     console.log('=== SIDEBAR INITIALIZATION START ===');
     console.log('DOM loaded, starting sidebar initialization...');
     console.log('Running in iframe context:', window !== window.top);
@@ -2202,6 +2266,9 @@ function initializeSidebar() {
     console.log('🔧 Debug functions available: forceRefreshDropdowns, debugTranslator, testGemini');
     
     try {
+        await initializePanelPreferences();
+        await connectedPanel.initialize();
+
         // Setup event listeners first
         console.log('Setting up event listeners...');
         setupEventListeners();
@@ -2215,10 +2282,11 @@ function initializeSidebar() {
         
         // Load base settings first
         console.log('Loading base settings...');
-        loadSettings();
+        await loadSettings();
         
         // Immediately start fetching Google languages if needed (for initialization)
         setTimeout(async () => {
+            if (!personalProvidersEnabled()) return;
             const googleLanguages = dynamicData.supportedLanguages.google || [];
             if (googleLanguages.length <= 7) {
                 console.log('🔄 Force-fetching Google languages during initialization...');
@@ -2318,13 +2386,10 @@ function initializeSidebar() {
             }
         }
         
-        // Check for an ephemeral text selection on startup
-        setTimeout(() => {
-            consumeEphemeralSelection().catch((error) => {
-                console.error('Error checking for existing text selection:', error);
-            });
-        }, 100);
-        
+        observePanelSelections(chrome, displaySelection).catch(() => {
+            console.error('Could not observe page selections');
+        });
+
         console.log('=== SIDEBAR INITIALIZATION COMPLETE ===');
     } catch (error) {
         console.error('=== SIDEBAR INITIALIZATION FAILED ===');
@@ -2341,100 +2406,30 @@ function initializeSidebar() {
     }
 }
 
-// Load settings from storage
-function loadSettings() {
-    console.log('LoadSettings: Attempting to load settings from chrome.storage...');
-    
-    // Check if Chrome APIs are available
-    if (typeof chrome === 'undefined' || !chrome.storage) {
-        console.warn('LoadSettings: Chrome storage API not available, using defaults');
-        console.log('LoadSettings: This might be expected in iframe context');
-        updateSettingsUI();
-        // Note: restoreTranslationBoxes will be called by loadProfiles
-        return;
+// Hydrate global credentials and profile defaults before mounting translation blocks.
+async function loadSettings() {
+    const [synced, local] = await Promise.all([
+        chrome.storage.sync.get(['translatorSettings', 'translatorDynamicData']),
+        chrome.storage.local.get(SECRET_STORAGE_KEY),
+    ]);
+    const stored = synced.translatorSettings || {};
+    globalSettings = {
+        theme: stored.theme || globalSettings.theme,
+        enabledProviders: { ...globalSettings.enabledProviders, ...stored.enabledProviders },
+        apiKeys: { ...globalSettings.apiKeys, ...local[SECRET_STORAGE_KEY]?.apiKeys },
+    };
+    for (const key of Object.keys(profileSettings)) {
+        if (stored[key] !== undefined) profileSettings[key] = stored[key];
     }
-    
-    try {
-        // Load non-secret user settings from sync and provider secrets from local storage.
-        chrome.storage.sync.get(["translatorSettings", "translatorDynamicData"], (result) => {
-            console.log('LoadSettings: Storage query result:', result);
-            
-            if (chrome.runtime.lastError) {
-                console.error('LoadSettings: Chrome runtime error:', chrome.runtime.lastError);
-                console.log('LoadSettings: Falling back to defaults...');
-                updateSettingsUI();
-                // Note: restoreTranslationBoxes will be called by loadProfiles
-                return;
-            }
-            
-            // Load user settings
-            if (result.translatorSettings) {
-                console.log('LoadSettings: Found saved settings, merging with defaults...');
-                // Merge saved settings with defaults to ensure all properties exist
-                settings = {
-                    ...settings,
-                    ...result.translatorSettings,
-                    // Ensure nested objects are properly merged
-                    enabledProviders: {
-                        ...settings.enabledProviders,
-                        ...(result.translatorSettings.enabledProviders || {})
-                    },
-                    apiKeys: { ...settings.apiKeys }
-                };
-                
-                // Update global settings with theme if present
-                if (result.translatorSettings.theme) {
-                    globalSettings.theme = result.translatorSettings.theme;
-                }
-                
-                console.log('LoadSettings: Final merged settings:', settings);
-            } else {
-                console.log('LoadSettings: No saved settings found, using defaults');
-            }
-            
-            // Apply theme after loading settings
-            if (globalSettings.theme || settings.theme) {
-                const theme = globalSettings.theme || settings.theme;
-                console.log('LoadSettings: Applying loaded theme:', theme);
-                applyTheme(theme);
-            }
-            
-            // Load dynamic data separately
-            if (result.translatorDynamicData) {
-                console.log('LoadSettings: Found saved dynamic data, merging...');
-                dynamicData = {
-                    ...dynamicData,
-                    ...result.translatorDynamicData,
-                    supportedLanguages: {
-                        ...dynamicData.supportedLanguages,
-                        ...(result.translatorDynamicData.supportedLanguages || {})
-                    },
-                    availableModels: {
-                        ...dynamicData.availableModels,
-                        ...(result.translatorDynamicData.availableModels || {})
-                    }
-                };
-                console.log('LoadSettings: Final merged dynamic data:', dynamicData);
-            } else {
-                console.log('LoadSettings: No saved dynamic data found, using defaults');
-            }
-            
-            chrome.storage.local.get([SECRET_STORAGE_KEY], (secretResult) => {
-                const secrets = secretResult?.[SECRET_STORAGE_KEY] || {};
-                settings.apiKeys = {
-                    ...settings.apiKeys,
-                    ...(secrets.apiKeys || {})
-                };
-                globalSettings.apiKeys = { ...settings.apiKeys };
-                updateSettingsUI();
-            });
-        });
-    } catch (error) {
-        console.error('LoadSettings: Error accessing chrome.storage:', error);
-        console.log('LoadSettings: Using default settings and proceeding...');
-        updateSettingsUI();
-        // Note: restoreTranslationBoxes will be called by loadProfiles
-    }
+    settings = { ...profileSettings, ...globalSettings };
+    const cache = synced.translatorDynamicData || {};
+    dynamicData = {
+        ...dynamicData, ...cache,
+        supportedLanguages: { ...dynamicData.supportedLanguages, ...cache.supportedLanguages },
+        availableModels: { ...dynamicData.availableModels, ...cache.availableModels },
+    };
+    applyTheme(globalSettings.theme);
+    updateSettingsUI();
 }
 
 // Save settings to storage
@@ -2499,19 +2494,6 @@ function redactSettingsForLog(value) {
     };
 }
 
-async function consumeEphemeralSelection() {
-    if (!chrome?.runtime?.sendMessage) return;
-    const response = await chrome.runtime.sendMessage({
-        version: 1,
-        action: 'consumeSelectionSnapshot',
-        requestId: `sidebar-${Date.now()}`
-    });
-    if (response?.success && response.selection) {
-        console.log('🔍 Found ephemeral text selection on startup');
-        handleBackgroundScriptMessage(response.selection, null, () => {});
-    }
-}
-
 // Save current translation boxes layout
 function saveTranslationBoxesLayout() {
     const boxes = document.querySelectorAll('.translation-box');
@@ -2554,12 +2536,8 @@ function saveTranslationBoxesLayout() {
     // CRITICAL FIX: Save translation boxes to profile settings, not global settings
     profileSettings.translationBoxes = translationBoxes;
     
-    // Update legacy settings object for backward compatibility
-    settings = {
-        ...profileSettings,
-        ...globalSettings
-    };
-    
+    settings.translationBoxes = translationBoxes;
+
     // Save to chrome storage
     saveSettings();
     
@@ -2582,6 +2560,11 @@ function saveTranslationBoxesLayout() {
 
 // Restore translation boxes from settings
 function restoreTranslationBoxes() {
+    boxLayoutRevision++;
+    if (!personalProvidersEnabled()) {
+        translationsContainer.replaceChildren();
+        return;
+    }
     console.log('RestoreTranslationBoxes: Restoring boxes from settings...');
     console.log('RestoreTranslationBoxes: Settings boxes:', settings.translationBoxes);
     
@@ -2675,44 +2658,92 @@ function updateSettingsUI() {
         }
     }
     
-    // Update debug selection visibility
-    updateDebugSelectionVisibility();
+    renderContext();
     
     console.log('UpdateSettingsUI: UI update complete');
 }
 
-// Update debug selection visibility
-function updateDebugSelectionVisibility() {
-    const selectedWordContainer = document.querySelector('.selected-word-container');
-    if (selectedWordContainer) {
-        if (settings.debugSelection) {
-            selectedWordContainer.style.display = 'block';
-        } else {
-            selectedWordContainer.style.display = 'none';
+// A binding can describe a larger block than the displayed sentence. Highlight a
+// repeated word only when its uncapped offset matches the sentence exactly.
+function selectedOccurrence(sentence, word, binding) {
+    const first = sentence.indexOf(word);
+    if (first === sentence.lastIndexOf(word)) return first;
+    const start = binding?.charStart;
+    const end = binding?.charEnd;
+    return Number.isInteger(start) && start >= 0 && start < 500 && end === start + word.length &&
+        sentence.slice(start, end) === word ? start : -1;
+}
+
+function renderContext(expanded = false) {
+    if (!sentenceElement) return;
+    const sentence = currentWord && currentSentence !== currentWord ? currentSentence : '';
+    const start = selectedOccurrence(sentence, currentWord, selectionBinding);
+    const toggle = document.getElementById('toggle-context');
+    const previewLength = Math.max(140, currentWord.length + 36);
+    const long = sentence.length > previewLength;
+    if (toggle) {
+        toggle.hidden = !long || settings.debugSelection;
+        toggle.setAttribute('aria-expanded', String(expanded));
+        toggle.textContent = expanded ? 'Show less' : 'Show full sentence';
+    }
+
+    // Centre long previews on the actual selection without changing request data.
+    let left = 0, right = sentence.length;
+    if (long && toggle && !settings.debugSelection && !expanded) {
+        const padding = Math.floor((previewLength - currentWord.length) / 2);
+        left = Math.max(0, Math.min(start - padding, sentence.length - previewLength));
+        right = left + previewLength;
+        if (left > 0) {
+            left += sentence.slice(left, start).match(/^\S*\s+/u)?.[0].length || 0;
+            if (/[\uDC00-\uDFFF]/u.test(sentence[left])) left--;
+        }
+        if (right < sentence.length) {
+            const tail = sentence.slice(Math.max(left, start + currentWord.length), right);
+            right -= tail.match(/\s+\S*$/u)?.[0].length || 0;
+            if (/[\uD800-\uDBFF]/u.test(sentence[right - 1])) right++;
         }
     }
+    const prefix = left ? '…' : '';
+    const suffix = right < sentence.length ? '…' : '';
+    if (start < 0 || !currentWord) {
+        sentenceElement.textContent = prefix + sentence.slice(left, right) + suffix;
+        return;
+    }
+    const mark = document.createElement('mark');
+    mark.textContent = currentWord;
+    sentenceElement.replaceChildren(prefix + sentence.slice(left, start), mark,
+        sentence.slice(start + currentWord.length, right) + suffix);
 }
 
 // Setup event listeners
 function setupEventListeners() {
     console.log('SetupEventListeners: Setting up all event listeners...');
     
-    // Global settings button
-    if (globalSettingsButton) {
-        globalSettingsButton.addEventListener('click', () => {
-            console.log('Global settings button clicked');
-            appContainer.classList.add('settings-open');
+    let opener = globalSettingsButton;
+    const mainPage = document.getElementById('main-page');
+    const settingsPage = document.getElementById('settings-page');
+    function showSettings(open) {
+        appContainer.classList.toggle('settings-open', open);
+        mainPage.inert = open;
+        settingsPage.inert = !open;
+        const focusTarget = open ? backButton : (opener.checkVisibility() ? opener : globalSettingsButton);
+        focusTarget.focus({ preventScroll: true });
+    }
+
+    for (const button of document.querySelectorAll('#global-settings-button, [data-open-settings]')) {
+        button.addEventListener('click', () => {
+            opener = button;
+            if (button.hasAttribute('data-open-settings')) {
+                settingsPage.querySelector('details.provider-settings-section').open = true;
+                settingsPage.querySelector('.page-content').scrollTop = 0;
+            }
+            showSettings(true);
         });
     }
-    
-    // Back button
-    if (backButton) {
-        backButton.addEventListener('click', () => {
-            console.log('Back button clicked');
-            appContainer.classList.remove('settings-open');
-        });
-    }
-    
+    backButton.addEventListener('click', () => showSettings(false));
+    const contextToggle = document.getElementById('toggle-context');
+    contextToggle.addEventListener('click', () => renderContext(contextToggle.getAttribute('aria-expanded') !== 'true'));
+
     // Theme selection
     const themeSelect = document.getElementById('theme-select');
     if (themeSelect) {
@@ -2790,11 +2821,14 @@ function setupEventListeners() {
                 }
             }
             
-            console.log('Settings updated:', settings);
+            globalSettings.enabledProviders = { ...settings.enabledProviders };
+            globalSettings.apiKeys = { ...settings.apiKeys };
+            profileSettings.maxWordCount = settings.maxWordCount;
+            profileSettings.debugSelection = settings.debugSelection;
+            profileSettings.layoutMode = settings.layoutMode;
             saveSettings();
             
-            // Update debug selection visibility
-            updateDebugSelectionVisibility();
+            renderContext();
             
             // Show saving feedback
             saveSettingsButton.textContent = 'Saving...';
@@ -2888,7 +2922,7 @@ function setupEventListeners() {
                 // Show success feedback
                 saveSettingsButton.textContent = 'Saved!';
                 setTimeout(() => {
-                    saveSettingsButton.textContent = 'Save Settings';
+                    saveSettingsButton.textContent = 'Save';
                     saveSettingsButton.disabled = false;
                 }, 2000);
                 
@@ -2896,7 +2930,7 @@ function setupEventListeners() {
                 console.error('Error during settings save:', error);
                 saveSettingsButton.textContent = 'Error!';
                 setTimeout(() => {
-                    saveSettingsButton.textContent = 'Save Settings';
+                    saveSettingsButton.textContent = 'Save';
                     saveSettingsButton.disabled = false;
                 }, 2000);
             }
@@ -2926,7 +2960,7 @@ function setupEventListeners() {
         debugSelectionCheckbox.addEventListener('change', (e) => {
             console.log('Debug selection checkbox changed:', e.target.checked);
             settings.debugSelection = e.target.checked;
-            updateDebugSelectionVisibility();
+            renderContext();
             // Also save the setting immediately
             saveSettings();
         });
@@ -3254,86 +3288,24 @@ function setupEventListeners() {
         });
     }
     
-    // Listen for ephemeral messages from background script via session storage.
-    chrome.storage.onChanged.addListener((changes, namespace) => {
-        if (namespace === 'session' && changes[SELECTION_STORAGE_KEY]) {
-            const newValue = changes[SELECTION_STORAGE_KEY].newValue;
-            if (newValue) {
-                console.log('🔍 Sidebar received ephemeral selection update');
-                handleBackgroundScriptMessage(newValue, null, () => {});
-                
-                chrome.storage.session.remove(SELECTION_STORAGE_KEY).catch(console.error);
-            }
-        }
-    });
-    
-    // Keep the runtime message listener for other types of messages (settings, etc.)
-    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-        // Handle non-textSelected messages here if needed
-        if (message.action !== 'textSelected') {
-            handleBackgroundScriptMessage(message, sender, sendResponse);
-            return true;
-        }
-        // For textSelected messages, we use storage instead
-        return false;
-    });
-    
-    console.log('SetupEventListeners: All event listeners set up successfully');
+
 }
 
-// Handle messages from background script (forwarded from content script)
-function handleBackgroundScriptMessage(message, sender, sendResponse) {
-    console.log('🔍 Sidebar received message from background:', message);
-    
-    const data = message;
-    if (!data) {
-        console.log('🚫 Message rejected due to no data:', data);
-        sendResponse({ success: false, error: 'No data' });
-        return;
+function displaySelection(snapshot) {
+    invalidatePersonalTranslations();
+    geminiRequestQueue.length = 0;
+    currentWord = snapshot.error ? '' : (snapshot.selectedText || '');
+    selectionBinding = currentWord ? (snapshot.sourceBinding || null) : null;
+    currentSentence = snapshot.sentence || '';
+    if (selectionElement) {
+        selectionElement.textContent = snapshot.error || currentWord || 'Select a word or phrase';
+        selectionElement.classList.toggle('selection-placeholder', !currentWord);
     }
-    
-    // Check if this is a forwarded message from the background script
-    if (data.source === 'backgroundScript' && data.action === 'textSelected') {
-        console.log('✅ Received text selection from background script:', data);
-        
-        currentWord = data.selectedText || '';
-        currentSentence = data.sentence || '';
-        
-        console.log('📝 Updated currentWord:', currentWord);
-        console.log('📝 Updated currentSentence:', currentSentence);
-        
-        // Update UI
-        if (selectionElement) {
-            if (data.error) {
-                selectionElement.textContent = data.error;
-            } else {
-                selectionElement.textContent = currentWord || 'Select text to translate';
-            }
-            console.log('✅ Updated selection element');
-        } else {
-            console.log('❌ Selection element not found');
-        }
-        
-        if (sentenceElement) {
-            sentenceElement.textContent = currentSentence || '';
-            console.log('✅ Updated sentence element');
-        } else {
-            console.log('❌ Sentence element not found');
-        }
-        
-        // Trigger translation with debouncing if we have text and no error
-        if (currentWord && !data.error) {
-            console.log('🎯 Triggering translation for:', currentWord);
-            debouncedTranslateAllBoxes();
-        }
-        
-        sendResponse({ success: true });
-        return;
-    }
-    
-    // Handle other message types as needed
-    console.log('🤔 Unhandled message type:', data);
-    sendResponse({ success: false, error: 'Unhandled message type' });
+    renderContext();
+    const readingPane = document.querySelector('#main-page .page-content');
+    if (readingPane) readingPane.scrollTop = 0;
+    updatePanelSelection();
+    if (currentWord && !snapshot.error && personalProvidersEnabled()) debouncedTranslateAllBoxes();
 }
 
 // Translate all visible translation boxes
@@ -3469,12 +3441,14 @@ function handleTranslationsContainerChange(event) {
 function addTranslationBox(provider, targetLang, model = null) {
     if (!translationsContainer) return;
     
-    translationBoxCounter++;
+    const boxId = ++translationBoxCounter;
+    const layout = boxLayoutRevision;
     
     // Automatically fetch languages and models for any provider if needed
     const setupBoxWithData = async () => {
         // Ensure all necessary data is available for this provider
         await ensureProviderDataAvailable(provider);
+        if (layout !== boxLayoutRevision) return;
         
         const getModelSelectorHTML = (provider) => {
             const aiProviders = ['openai', 'claude', 'gemini'];
@@ -3485,8 +3459,8 @@ function addTranslationBox(provider, targetLang, model = null) {
             if (providerModels.length === 0) {
                 return `
                     <div class="model-selector">
-                        <label for="model-select-${translationBoxCounter}">Model:</label>
-                        <select class="model-select" id="model-select-${translationBoxCounter}" disabled>
+                        <label for="model-select-${boxId}">Model:</label>
+                        <select class="model-select" id="model-select-${boxId}" disabled>
                             <option value="" selected>⚠️ Unable to fetch models - check API key</option>
                         </select>
                     </div>
@@ -3497,8 +3471,8 @@ function addTranslationBox(provider, targetLang, model = null) {
             
             return `
                 <div class="model-selector">
-                    <label for="model-select-${translationBoxCounter}">Model:</label>
-                    <select class="model-select" id="model-select-${translationBoxCounter}">
+                    <label for="model-select-${boxId}">Model:</label>
+                    <select class="model-select" id="model-select-${boxId}">
                         ${providerModels.map(m => `<option value="${m}" ${m === selectedModel ? 'selected' : ''}>${m}</option>`).join('')}
                     </select>
                 </div>
@@ -3544,14 +3518,14 @@ function addTranslationBox(provider, targetLang, model = null) {
             </div>
             <div class="provider-settings" style="display: none;">
                 <div class="provider-selector">
-                    <label for="provider-select-${translationBoxCounter}">Provider:</label>
-                    <select class="provider-select" id="provider-select-${translationBoxCounter}">
+                    <label for="provider-select-${boxId}">Provider:</label>
+                    <select class="provider-select" id="provider-select-${boxId}">
                         ${generateProviderOptions(provider)}
                     </select>
                 </div>
                 <div class="language-selector">
-                    <label for="language-select-${translationBoxCounter}">Target Language:</label>
-                    <select class="language-select" id="language-select-${translationBoxCounter}">
+                    <label for="language-select-${boxId}">Target Language:</label>
+                    <select class="language-select" id="language-select-${boxId}">
                         ${generateLanguageOptions(provider, targetLang)}
                     </select>
                 </div>
@@ -3591,7 +3565,7 @@ function addTranslationBox(provider, targetLang, model = null) {
         setTimeout(refreshLanguageDropdown, 1000);
         
         // Translate immediately if we have text
-        if (currentWord) {
+        if (currentWord && !translationDebounceTimer) {
             translateText(box, provider, targetLang);
         }
     };
@@ -3602,6 +3576,7 @@ function addTranslationBox(provider, targetLang, model = null) {
 
 // Ensure provider data (languages and models) is available
 async function ensureProviderDataAvailable(provider) {
+    if (!personalProvidersEnabled()) return;
     console.log(`🔄 Ensuring data is available for provider: ${provider}`);
     
     const promises = [];
@@ -3909,315 +3884,121 @@ function getFirstEnabledProvider() {
 }
 
 // Translate text using specified provider
-function translateText(boxElement, provider, targetLang) {
-    if (!currentWord) return;
-    
-    console.log(`Translating "${currentWord}" using ${provider} to ${targetLang}`);
-    
-    const contentElement = boxElement.querySelector('.translation-content');
-    if (contentElement) {
-        contentElement.innerHTML = '<div class="translation-loading-indicator">Translating...</div>';
-    }
-    
-    switch (provider) {
-        case 'google':
-            translateWithGoogle(currentWord, currentSentence, targetLang, boxElement);
-            break;
-        case 'deepl':
-            translateWithDeepL(currentWord, currentSentence, targetLang, boxElement);
-            break;
-        case 'microsoft':
-            translateWithMicrosoft(currentWord, currentSentence, targetLang, boxElement);
-            break;
-        case 'yandex':
-            translateWithYandex(currentWord, currentSentence, targetLang, boxElement);
-            break;
-        case 'openai':
-            translateWithOpenAI(currentWord, currentSentence, targetLang, boxElement);
-            break;
-        case 'claude':
-            translateWithClaude(currentWord, currentSentence, targetLang, boxElement);
-            break;
-        case 'gemini':
-            translateWithGemini(currentWord, currentSentence, targetLang, boxElement);
-            break;
-        default:
-            showTranslationError(boxElement, `Unknown provider: ${provider}`);
+let personalTranslationRequests = new WeakMap();
+
+function invalidatePersonalTranslations() {
+    personalTranslationRequests = new WeakMap();
+    for (const content of document.querySelectorAll('.translation-box .translation-content')) {
+        renderPersonalTranslation(content, 'translation-loading-indicator', 'Ready to translate...');
     }
 }
 
-// Google Translate implementation
-function translateWithGoogle(word, sentence, targetLang, boxElement) {
-    // Google Translate doesn't require API key for basic usage
-    const text = encodeURIComponent(word);
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${targetLang}&dt=t&q=${text}`;
-    
-    fetch(url)
-        .then(response => response.json())
-        .then(data => {
-            if (data && data[0] && data[0][0] && data[0][0][0]) {
-                const translation = data[0][0][0];
-                const contentElement = boxElement.querySelector('.translation-content');
-                if (contentElement) {
-                    contentElement.innerHTML = `<div class="translation-text">${translation}</div>`;
-                }
+function renderPersonalTranslation(content, className, text) {
+    const line = document.createElement('div');
+    line.className = className;
+    line.textContent = text;
+    content.replaceChildren(line);
+}
+
+function translateText(box, provider, targetLang) {
+    const word = currentWord;
+    const sentence = currentSentence;
+    const sourceLang = currentSourceLanguage();
+    const content = box.querySelector('.translation-content');
+    if (!word || !content || !personalProvidersEnabled() || !settings.enabledProviders[provider]) return;
+
+    const request = {};
+    personalTranslationRequests.set(box, request);
+    const isCurrent = () => personalTranslationRequests.get(box) === request &&
+        box.isConnected && personalProvidersEnabled() && settings.enabledProviders[provider] &&
+        currentWord === word && currentSentence === sentence;
+    renderPersonalTranslation(content, 'translation-loading-indicator', 'Translating...');
+
+    async function run() {
+        // A queued Gemini request may have become obsolete before its turn.
+        if (!isCurrent()) return;
+        try {
+            const result = await requestPersonalTranslation(box, provider, targetLang, word, sentence, sourceLang);
+            if (!isCurrent()) return;
+            if (typeof result?.translation === 'string' && result.translation) {
+                renderPersonalTranslation(content, 'translation-text', result.translation);
             } else {
-                showTranslationError(boxElement, 'No translation found');
+                renderPersonalTranslation(content, 'translation-error', result?.error || 'No translation found');
             }
-        })
-        .catch(error => {
-            console.error('Google Translate error:', error);
-            showTranslationError(boxElement, 'Translation failed');
-        });
-}
-
-// DeepL implementation
-function translateWithDeepL(word, sentence, targetLang, boxElement) {
-    console.log('🔍 DeepL translation started:', {
-        word: word,
-        sentence: sentence,
-        targetLang: targetLang,
-        hasApiKey: !!settings.apiKeys.deepl
-    });
-    
-    const apiKey = settings.apiKeys.deepl;
-    if (!apiKey) {
-        console.error('❌ DeepL API key missing');
-        showTranslationError(boxElement, 'DeepL API key required');
-        return;
-    }
-    
-    console.log('🔄 Sending DeepL translation request to background script...');
-    
-    // Send translation request to background script
-    chrome.runtime.sendMessage({
-        action: 'translate',
-        provider: 'deepl',
-        word: word,
-        sentence: sentence,
-        targetLang: targetLang,
-        apiKey: apiKey
-    })
-    .then(result => {
-        console.log('📨 DeepL response received:', result);
-        if (result.success) {
-            const contentElement = boxElement.querySelector('.translation-content');
-            if (contentElement) {
-                contentElement.innerHTML = `<div class="translation-text">${result.translation}</div>`;
-            }
-        } else {
-            console.error('❌ DeepL translation failed:', result.error);
-            showTranslationError(boxElement, result.error || 'Translation failed');
+        } catch {
+            if (isCurrent()) renderPersonalTranslation(content, 'translation-error', 'Translation failed');
         }
-    })
-    .catch(error => {
-        console.error('❌ DeepL promise chain error:', error);
-        showTranslationError(boxElement, 'Translation failed');
-    });
-}
+    }
 
-// Microsoft Translator implementation
-// Yandex Translate implementation (keep direct call for now as it might work)
-function translateWithYandex(word, sentence, targetLang, boxElement) {
-    const apiKey = settings.apiKeys.yandex;
-    if (!apiKey) {
-        showTranslationError(boxElement, 'Yandex API key required');
+    if (provider === 'gemini') {
+        queueGeminiRequest(run);
         return;
     }
-    
-    const url = 'https://translate.yandex.net/api/v1.5/tr.json/translate';
-    const params = new URLSearchParams({
-        key: apiKey,
-        text: word,
-        lang: targetLang
-    });
-    
-    fetch(`${url}?${params}`)
-        .then(response => response.json())
-        .then(data => {
-            if (data.code === 200 && data.text && data.text[0]) {
-                const translation = data.text[0];
-                const contentElement = boxElement.querySelector('.translation-content');
-                if (contentElement) {
-                    contentElement.innerHTML = `<div class="translation-text">${translation}</div>`;
-                }
-            } else {
-                showTranslationError(boxElement, 'No translation found');
-            }
-        })
-        .catch(error => {
-            console.error('Yandex Translate error:', error);
-            showTranslationError(boxElement, 'Translation failed');
-        });
+    return run();
 }
 
-// OpenAI implementation
-function translateWithOpenAI(word, sentence, targetLang, boxElement) {
-    const apiKey = settings.apiKeys.openai;
-    if (!apiKey) {
-        showTranslationError(boxElement, 'OpenAI API key required');
-        return;
+async function requestPersonalTranslation(box, provider, targetLang, word, sentence, sourceLanguageCode = '') {
+    const sourceLang = /^[a-z]{2,3}$/.test(sourceLanguageCode) ? sourceLanguageCode : '';
+    if (provider === 'google') {
+        const params = new URLSearchParams({ client: 'gtx', sl: sourceLang || 'auto', tl: targetLang, dt: 't', q: word });
+        const response = await fetch(`https://translate.googleapis.com/translate_a/single?${params}`);
+        if (!response.ok) return { error: 'Translation failed' };
+        const data = await response.json();
+        return { translation: data?.[0]?.[0]?.[0] };
     }
-    
-    const modelSelect = boxElement.querySelector('.model-select');
-    // Use dynamic model data instead of hardcoded default
-    const availableModels = dynamicData.availableModels.openai || ['gpt-3.5-turbo'];
-    const model = modelSelect ? modelSelect.value : availableModels[0];
-    
-    // Send translation request to background script
-    chrome.runtime.sendMessage({
-        action: 'translate',
-        provider: 'openai',
-        word: word,
-        sentence: sentence,
-        targetLang: targetLang,
-        apiKey: apiKey,
-        model: model
-    })
-    .then(result => {
-        if (result.success) {
-            const contentElement = boxElement.querySelector('.translation-content');
-            if (contentElement) {
-                contentElement.innerHTML = `<div class="translation-text">${result.translation}</div>`;
-            }
-        } else {
-            showTranslationError(boxElement, result.error || 'Translation failed');
-        }
-    })
-    .catch(error => {
-        console.error('OpenAI error:', error);
-        showTranslationError(boxElement, 'Translation failed');
-    });
-}
 
-// Claude implementation
-function translateWithClaude(word, sentence, targetLang, boxElement) {
-    const apiKey = settings.apiKeys.claude;
-    if (!apiKey) {
-        showTranslationError(boxElement, 'Claude API key required');
-        return;
-    }
-    
-    const modelSelect = boxElement.querySelector('.model-select');
-    // Use dynamic model data instead of hardcoded default
-    const availableModels = dynamicData.availableModels.claude || ['claude-3-sonnet-20240229'];
-    const model = modelSelect ? modelSelect.value : availableModels[0];
-    
-    // Use global languageNames instead of hardcoded short list
-    const targetLanguageName = languageNames[targetLang] || targetLang;
-    
-    let prompt;
-    if (sentence && sentence.trim() && sentence !== word) {
-        prompt = `Translate the word "${word}" to ${targetLanguageName}. Context sentence: "${sentence}". Provide only the translation, no explanations.`;
-    } else {
-        prompt = `Translate "${word}" to ${targetLanguageName}. Provide only the translation, no explanations.`;
-    }
-    
-    fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: {
-            'x-api-key': apiKey,
-            'Content-Type': 'application/json',
-            'anthropic-version': '2023-06-01'
-        },
-        body: JSON.stringify({
-            model: model,
-            max_tokens: 100,
-            messages: [
-                {
-                    role: 'user',
-                    content: prompt
-                }
-            ]
-        })
-    })
-        .then(response => response.json())
-        .then(data => {
-            if (data.content && data.content[0] && data.content[0].text) {
-                const translation = data.content[0].text.trim();
-                const contentElement = boxElement.querySelector('.translation-content');
-                if (contentElement) {
-                    contentElement.innerHTML = `<div class="translation-text">${translation}</div>`;
-                }
-            } else {
-                showTranslationError(boxElement, 'No translation found');
-            }
-        })
-        .catch(error => {
-            console.error('Claude error:', error);
-            showTranslationError(boxElement, 'Translation failed');
-        });
-}
+    const apiKey = settings.apiKeys[provider];
+    if (!apiKey) return { error: `${providerNames[provider] || provider} API key required` };
+    const model = box.querySelector('.model-select')?.value || dynamicData.availableModels[provider]?.[0];
 
-// Gemini implementation with rate limiting
-function translateWithGemini(word, sentence, targetLang, boxElement) {
-    const apiKey = settings.apiKeys.gemini;
-    if (!apiKey) {
-        showTranslationError(boxElement, 'Gemini API key required');
-        return;
+    if (provider === 'deepl' || provider === 'microsoft' || provider === 'openai') {
+        const message = { action: 'translate', provider, word, sentence, targetLang, apiKey };
+        if (sourceLang) message.sourceLang = sourceLang;
+        if (provider === 'openai') message.model = model || 'gpt-3.5-turbo';
+        return chrome.runtime.sendMessage(message);
     }
-    
-    const modelSelect = boxElement.querySelector('.model-select');
-    // Use dynamic model data instead of hardcoded default
-    const availableModels = dynamicData.availableModels.gemini || ['gemini-1.5-flash'];
-    const model = modelSelect ? modelSelect.value : availableModels[0];
-    
-    // Use global languageNames instead of hardcoded short list
-    const targetLanguageName = languageNames[targetLang] || targetLang;
-    
-    let prompt;
-    if (sentence && sentence.trim() && sentence !== word) {
-        prompt = `Translate the word "${word}" to ${targetLanguageName}. Context sentence: "${sentence}". Provide only the translation, no explanations.`;
-    } else {
-        prompt = `Translate "${word}" to ${targetLanguageName}. Provide only the translation, no explanations.`;
+
+    if (provider === 'yandex') {
+        const direction = sourceLang ? `${sourceLang}-${targetLang}` : targetLang;
+        const params = new URLSearchParams({ key: apiKey, text: word, lang: direction });
+        const response = await fetch(`https://translate.yandex.net/api/v1.5/tr.json/translate?${params}`);
+        if (!response.ok) return { error: 'Translation failed' };
+        const data = await response.json();
+        return { translation: data.code === 200 ? data.text?.[0] : null };
     }
-    
-    // Queue the request to handle rate limiting
-    const geminiRequest = () => {
-        return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
+
+    const language = languageNames[targetLang] || targetLang;
+    const source = sourceLang ? ` from ${languageNames[sourceLang] || sourceLang}` : '';
+    const prompt = sentence?.trim() && sentence !== word
+        ? `Translate the word "${word}"${source} to ${language}. Context sentence: "${sentence}". Provide only the translation, no explanations.`
+        : `Translate "${word}"${source} to ${language}. Provide only the translation, no explanations.`;
+
+    if (provider === 'claude') {
+        const response = await fetch('https://api.anthropic.com/v1/messages', {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
+            headers: { 'x-api-key': apiKey, 'Content-Type': 'application/json', 'anthropic-version': '2023-06-01' },
             body: JSON.stringify({
-                contents: [
-                    {
-                        parts: [
-                            {
-                                text: prompt
-                            }
-                        ]
-                    }
-                ]
-            })
-        })
-            .then(response => response.json())
-            .then(data => {
-                if (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0]) {
-                    const translation = data.candidates[0].content.parts[0].text.trim();
-                    const contentElement = boxElement.querySelector('.translation-content');
-                    if (contentElement) {
-                        contentElement.innerHTML = `<div class="translation-text">${translation}</div>`;
-                    }
-                } else {
-                    showTranslationError(boxElement, 'No translation found');
-                }
-            })
-            .catch(error => {
-                console.error('Gemini error:', error);
-                showTranslationError(boxElement, 'Translation failed');
-            });
-    };
-    
-    queueGeminiRequest(geminiRequest);
-}
-
-// Show translation error
-function showTranslationError(boxElement, errorMessage) {
-    const contentElement = boxElement.querySelector('.translation-content');
-    if (contentElement) {
-        contentElement.innerHTML = `<div class="translation-error">${errorMessage}</div>`;
+                model: model || 'claude-3-sonnet-20240229',
+                max_tokens: 100,
+                messages: [{ role: 'user', content: prompt }],
+            }),
+        });
+        if (!response.ok) return { error: 'Translation failed' };
+        const data = await response.json();
+        return { translation: data.content?.[0]?.text?.trim() };
     }
+    if (provider === 'gemini') {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model || 'gemini-1.5-flash'}:generateContent?key=${apiKey}`;
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+        });
+        if (!response.ok) return { error: 'Translation failed' };
+        const data = await response.json();
+        return { translation: data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() };
+    }
+    return { error: 'Unsupported provider' };
 }
 
 // Initialize when DOM is loaded
@@ -4877,7 +4658,7 @@ async function handleSecurityAudit() {
                     message += `• 🚨 Plain text: ${result.summary.plaintext_locations}\n\n`;
                 }
                 
-                message += '⚠️ Use "Clean Plaintext API Keys" to fix these security issues.\n';
+                message += '⚠️ Use "Remove unencrypted keys" to fix these security issues.\n';
                 message += '📝 You will need to re-enter your API keys after cleanup.';
                 
                 showSecurityMessage(message, 'error');
@@ -4888,7 +4669,7 @@ async function handleSecurityAudit() {
         showSecurityMessage('Security audit failed due to an unexpected error.', 'error');
     } finally {
         auditButton.disabled = false;
-        auditButton.textContent = '🔍 Audit Database Security';
+        auditButton.textContent = 'Check key storage';
     }
 }
 
@@ -4985,7 +4766,7 @@ async function handleCleanupPlaintext() {
         showSecurityMessage('Security cleanup failed due to an unexpected error.', 'error');
     } finally {
         cleanupButton.disabled = false;
-        cleanupButton.textContent = '🧹 Clean Plaintext API Keys';
+        cleanupButton.textContent = 'Remove unencrypted keys';
     }
 }
 

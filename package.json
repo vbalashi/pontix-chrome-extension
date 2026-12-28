@@ -7,6 +7,7 @@
     "setup": "echo 'Setting up development environment...' && npm install && echo 'Please create .env file from .env.example and configure your Supabase credentials'",
     "build": "node build-supabase.js",
     "repackage": "chmod +x build-extension.sh && ./build-extension.sh",
+    "package:reader": "node build-reader.cjs",
     "package": "npm run build && npm run repackage",
     "clean": "rm -rf build/ dist/*.zip dist/*.tar.gz .build/",
     "dev": "npm run build && npm run package",

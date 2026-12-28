@@ -17,13 +17,17 @@ Chrome Translator is a browser extension that provides translation services thro
 ### Cloud Sync (Optional)
 - **Explicit Consent**: Only activated when user clicks "Enable Cloud Sync"
 - **Settings Sync**: Only user preferences and translation profiles are synced
-- **No Content Storage**: Translated text is never stored in the cloud
+- **No Content Storage**: Pontix settings sync excludes selected text and translations
 - **User Control**: Can be disabled at any time
 
 ## Third-Party Services
 
+### 2000NL Connect
+
+Searching the dictionary or examples sends the selection and source language to 2000NL. Dictionary lookup, contextual translation and card generation can also send the surrounding sentence. Translation uses the target language from your account and may use a provider and account-specific cache on 2000NL. Generating a card shows a preview. Saving a card writes to your dictionary. Explicit learning actions can send the selected form and source metadata, including the page address and selection location, and update your account. Pontix keeps the Connect session in trusted local extension storage. You can disconnect in the side panel.
+
 ### Translation APIs
-When you request translations, your selected text is sent to your chosen translation provider:
+When you enable automatic personal providers, the configured translation blocks send the selection to their respective providers. Some providers also receive the surrounding sentence:
 - Google Translate
 - DeepL
 - Microsoft Translator
@@ -42,6 +46,7 @@ Each service has its own privacy policy. We recommend reviewing them.
 
 ## Permissions Explained
 
+- **identity**: Opens the 2000NL authorization window and receives its redirect
 - **activeTab**: To access selected text on the current webpage
 - **storage**: To save your preferences locally
 - **scripting**: To inject the translation sidebar

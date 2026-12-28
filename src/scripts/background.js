@@ -9,19 +9,27 @@ import {
     disconnect2000Nl,
     get2000NlSessionState,
     performPlatformAction,
-    performPlatformLookup,
+    lookupPanelDictionary,
+    translatePlatformText,
     start2000NlConnect,
 } from './platformClient.js';
+import { panelCardCommands } from './panelCardClient.js';
 import { createSelectionSourceBinding } from './sourceBinding.js';
 
 const SELECTION_STORAGE_KEY = 'sidePanel_textSelected';
-let latestSelectionSnapshot = null;
+// Startup and live notifications may both try to consume the same snapshot.
+let selectionQueue = Promise.resolve();
+function queueSelection(operation) {
+    const result = selectionQueue.then(operation);
+    selectionQueue = result.catch(() => {});
+    return result;
+}
 
 restrictTrustedStorageAccess();
 cleanupLegacySecrets();
 
 // Translation API handlers
-async function translateWithDeepL(word, sentence, targetLang, apiKey) {
+async function translateWithDeepL(word, sentence, targetLang, apiKey, sourceLang) {
     try {
         const isFreeKey = apiKey.endsWith(':fx');
         const baseUrl = isFreeKey ? 'https://api-free.deepl.com' : 'https://api.deepl.com';
@@ -35,7 +43,8 @@ async function translateWithDeepL(word, sentence, targetLang, apiKey) {
             },
             body: JSON.stringify({
                 text: [word],
-                target_lang: targetLang.toUpperCase()
+                target_lang: targetLang.toUpperCase(),
+                ...(sourceLang ? { source_lang: sourceLang.toUpperCase() } : {})
             })
         });
         
@@ -47,14 +56,16 @@ async function translateWithDeepL(word, sentence, targetLang, apiKey) {
             return { success: false, error: 'No translation found' };
         }
     } catch (error) {
-        console.error('DeepL error:', error);
+        console.error('DeepL failed');
         return { success: false, error: 'Translation failed' };
     }
 }
 
-async function translateWithMicrosoft(word, sentence, targetLang, apiKey) {
+async function translateWithMicrosoft(word, sentence, targetLang, apiKey, sourceLang) {
     try {
-        const url = 'https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&to=' + targetLang;
+        const params = new URLSearchParams({ 'api-version': '3.0', to: targetLang });
+        if (sourceLang) params.set('from', sourceLang);
+        const url = `https://api.cognitive.microsofttranslator.com/translate?${params}`;
         
         const response = await fetch(url, {
             method: 'POST',
@@ -73,20 +84,21 @@ async function translateWithMicrosoft(word, sentence, targetLang, apiKey) {
             return { success: false, error: 'No translation found' };
         }
     } catch (error) {
-        console.error('Microsoft Translator error:', error);
+        console.error('Microsoft Translator failed');
         return { success: false, error: 'Translation failed' };
     }
 }
 
-async function translateWithOpenAI(word, sentence, targetLang, apiKey, model = 'gpt-3.5-turbo') {
+async function translateWithOpenAI(word, sentence, targetLang, apiKey, model = 'gpt-3.5-turbo', sourceLang) {
     try {
         const targetLanguageName = getLanguageName(targetLang);
+        const source = sourceLang ? ` from ${getLanguageName(sourceLang)}` : '';
         
         let prompt;
         if (sentence && sentence.trim() && sentence !== word) {
-            prompt = `Translate the word "${word}" to ${targetLanguageName}. Context sentence: "${sentence}". Provide only the translation, no explanations.`;
+            prompt = `Translate the word "${word}"${source} to ${targetLanguageName}. Context sentence: "${sentence}". Provide only the translation, no explanations.`;
         } else {
-            prompt = `Translate "${word}" to ${targetLanguageName}. Provide only the translation, no explanations.`;
+            prompt = `Translate "${word}"${source} to ${targetLanguageName}. Provide only the translation, no explanations.`;
         }
         
         const response = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -111,7 +123,7 @@ async function translateWithOpenAI(word, sentence, targetLang, apiKey, model = '
             return { success: false, error: 'No translation found' };
         }
     } catch (error) {
-        console.error('OpenAI error:', error);
+        console.error('OpenAI failed');
         return { success: false, error: 'Translation failed' };
     }
 }
@@ -193,19 +205,23 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         });
         if (binding.ok) {
             snapshot.sourceBinding = binding.binding;
+            if (sender.documentId) snapshot.sourceBinding.documentId = sender.documentId;
         } else {
             snapshot.sourceBindingError = binding.error;
         }
 
-        storeSelectionSnapshot(snapshot)
-            .catch((error) => safeError("Failed to store ephemeral selection", error));
-        
-        sendResponse({ success: true });
+        queueSelection(() => chrome.storage.session.set({ [SELECTION_STORAGE_KEY]: snapshot }))
+            .then(() => sendResponse({ success: true }))
+            .catch(() => sendResponse({ success: false, error: 'selection_store_failed' }));
         return true;
     }
 
     if (validation.action === 'consumeSelectionSnapshot') {
-        consumeSelectionSnapshot()
+        if (sender.url !== chrome.runtime.getURL('html/sidebar.html') || !Number.isInteger(request.tabId)) {
+            sendResponse({ success: false, error: 'invalid_selection_consumer' });
+            return false;
+        }
+        queueSelection(() => consumeSelectionSnapshot(request.tabId))
             .then((snapshot) => sendResponse({ success: true, selection: snapshot }))
             .catch((error) => {
                 safeError("Failed to consume selection snapshot", error);
@@ -219,9 +235,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             identity: chrome.identity,
             storage: chrome.storage?.local,
             fetchImpl: serviceWorkerFetch,
-            clientId: request.clientId,
-            baseUrl: request.baseUrl,
-            interactive: request.interactive,
         })
             .then((result) => sendResponse(result))
             .catch((error) => {
@@ -235,8 +248,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         disconnect2000Nl({
             storage: chrome.storage?.local,
             fetchImpl: serviceWorkerFetch,
-            clientId: request.clientId,
-            baseUrl: request.baseUrl,
         })
             .then((result) => sendResponse(result))
             .catch((error) => {
@@ -256,21 +267,24 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         return true;
     }
 
-    if (validation.action === 'platformLookup') {
-        performPlatformLookup({
-            storage: chrome.storage?.local,
-            fetchImpl: serviceWorkerFetch,
-            baseUrl: request.baseUrl,
-            query: request.query,
-            languageCode: request.languageCode,
-            contextText: request.contextText,
-            intent: request.intent,
-        })
-            .then((result) => sendResponse(result))
-            .catch((error) => {
-                safeError("Failed to run platform lookup", error);
-                sendResponse({ success: false, error: 'platform_lookup_failed' });
-            });
+    const cardCommand = panelCardCommands.get(validation.action);
+    if (cardCommand) {
+        cardCommand({ storage: chrome.storage.local, fetchImpl: serviceWorkerFetch, isCurrentBinding }, request)
+            .then(sendResponse)
+            .catch(() => sendResponse({ success: false, error: 'card_request_failed' }));
+        return true;
+    }
+
+    if (validation.action === 'platformLookup' || validation.action === 'platformTextTranslation') {
+        const options = { storage: chrome.storage.local, fetchImpl: serviceWorkerFetch };
+        const lookup = validation.action === 'platformLookup';
+        const operation = lookup
+            ? lookupPanelDictionary({ ...options, query: request.query, languageCode: request.languageCode, contextText: request.contextText })
+            : translatePlatformText({ ...options, text: request.text, sourceLanguageCode: request.sourceLanguageCode, targetLanguageCode: request.targetLanguageCode, contextText: request.contextText });
+        operation.then(sendResponse).catch(() => sendResponse({
+            success: false,
+            error: lookup ? 'platform_lookup_failed' : 'platform_translation_failed',
+        }));
         return true;
     }
 
@@ -279,8 +293,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             request,
             storage: chrome.storage?.local,
             fetchImpl: serviceWorkerFetch,
-            baseUrl: request.baseUrl,
-            clientId: request.clientId,
         })
             .then((result) => sendResponse(result))
             .catch((error) => {
@@ -296,16 +308,18 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             try {
                 let result;
                 const { provider, word, sentence, targetLang, apiKey, model } = request;
+                const sourceLang = typeof request.sourceLang === 'string' && /^[a-z]{2,3}$/.test(request.sourceLang)
+                    ? request.sourceLang : '';
                 
                 switch (provider) {
                     case 'deepl':
-                        result = await translateWithDeepL(word, sentence, targetLang, apiKey);
+                        result = await translateWithDeepL(word, sentence, targetLang, apiKey, sourceLang);
                         break;
                     case 'microsoft':
-                        result = await translateWithMicrosoft(word, sentence, targetLang, apiKey);
+                        result = await translateWithMicrosoft(word, sentence, targetLang, apiKey, sourceLang);
                         break;
                     case 'openai':
-                        result = await translateWithOpenAI(word, sentence, targetLang, apiKey, model);
+                        result = await translateWithOpenAI(word, sentence, targetLang, apiKey, model, sourceLang);
                         break;
                     // Add more providers as needed
                     default:
@@ -355,22 +369,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return true;
 });
 
-async function storeSelectionSnapshot(snapshot) {
-    latestSelectionSnapshot = snapshot;
-    if (chrome.storage?.session) {
-        await chrome.storage.session.set({ [SELECTION_STORAGE_KEY]: snapshot });
-    }
-}
-
-async function consumeSelectionSnapshot() {
-    let snapshot = latestSelectionSnapshot;
-    if (chrome.storage?.session) {
-        const result = await chrome.storage.session.get(SELECTION_STORAGE_KEY);
-        snapshot = result?.[SELECTION_STORAGE_KEY] || snapshot;
-        await chrome.storage.session.remove(SELECTION_STORAGE_KEY);
-    }
-    latestSelectionSnapshot = null;
-    return isSelectionFresh(snapshot) ? snapshot : null;
+async function consumeSelectionSnapshot(tabId) {
+    const stored = await chrome.storage.session.get(SELECTION_STORAGE_KEY);
+    const snapshot = stored[SELECTION_STORAGE_KEY];
+    if (!snapshot) return null;
+    const fresh = isSelectionFresh(snapshot);
+    if (fresh && snapshot.tabId !== tabId) return null;
+    await chrome.storage.session.remove(SELECTION_STORAGE_KEY);
+    return fresh ? snapshot : null;
 }
 
 function restrictTrustedStorageAccess() {
@@ -387,8 +393,22 @@ function cleanupLegacySecrets() {
     chrome.storage.local.remove(PONTIX_SECRET_STORAGE_KEYS.filter((key) => key === 'encrypted_user_password'));
 }
 
+async function isCurrentBinding(binding) {
+    try {
+        const tab = await chrome.tabs.get(binding.tabId);
+        if (!tab.active) return false;
+        const target = binding.documentId ? { documentId: binding.documentId } : { frameId: 0 };
+        const reply = await chrome.tabs.sendMessage(binding.tabId, {
+            action: 'checkSelectionDocument', navigationId: binding.navigationId,
+        }, target);
+        return reply?.current === true;
+    } catch {
+        return false;
+    }
+}
+
 function serviceWorkerFetch(url, init) {
-    return fetch(url, init);
+    return fetch(url, { ...init, redirect: 'error' });
 }
 
 function senderSummary(sender) {
@@ -419,3 +439,5 @@ function safeWarn(message, data = null) {
 function safeError(message, error) {
     console.error(message, error?.message || String(error));
 }
+
+export { isCurrentBinding, queueSelection };

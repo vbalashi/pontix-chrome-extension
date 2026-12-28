@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Pontix</title>
+        <link rel="stylesheet" href="reader.css" />
+        <link rel="stylesheet" href="readingHome.css" />
+        <link rel="stylesheet" href="readingArticle.css" />
+        <link rel="stylesheet" href="readingHistory.css" />
+        <link rel="stylesheet" href="readingPaste.css" />
+        <link rel="stylesheet" href="readingDiscussion.css" />
+        <script defer src="../panelSelection.js"></script>
+        <script type="module" src="reader.js"></script>
+    </head>
+    <body>
+        <header>
+            <button id="home" aria-label="К чтению">
+                <img class="day" src="day.svg" alt="Pontix" /><img
+                    class="night"
+                    src="night.svg"
+                    alt="Pontix"
+                />
+            </button>
+            <button id="profiles" aria-haspopup="true">
+                <span></span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
+            </button>
+            <button id="settings" title="Настройки" aria-label="Настройки">
+                <svg viewBox="0 0 24 24">
+                    <path d="M4 7h6m4 0h6M4 17h9m4 0h3" />
+                    <circle cx="12" cy="7" r="2" />
+                    <circle cx="15" cy="17" r="2" />
+                </svg>
+            </button>
+        </header>
+        <div id="status" role="status" aria-live="polite"></div>
+        <main>
+            <section id="reading">
+                <div id="toolbar"></div>
+                <section id="empty"></section>
+                <section id="active" hidden>
+                    <h1 id="selection" dir="auto"></h1>
+                    <div id="sentence" dir="auto"></div>
+                    <div id="tools"></div>
+                    <div id="translations"></div>
+                    <div id="dictionary"></div>
+                    <div id="questions"></div>
+                </section>
+            </section>
+            <section id="sheet" hidden></section>
+        </main>
+        <footer>
+            <button id="manual">Ввести текст</button>
+            <button id="recent" hidden>Недавние</button>
+            <button id="account">Войти в 2000nl</button>
+            <small id="build-label"></small>
+        </footer>
+    </body>
+</html>

@@ -1,0 +1,103 @@
+.paste-editor {
+    --paste-bg: #f1f0eb;
+    --paste-action: #e4e4e2;
+    --paste-ink: #0c614e;
+    --paste-hover: #dadbd9;
+    --paste-pressed: #d0d1cf;
+}
+:root[data-theme='dark'] .paste-editor {
+    --paste-bg: #27272c;
+    --paste-action: #343539;
+    --paste-ink: #87d9bc;
+    --paste-hover: #3c3d41;
+    --paste-pressed: #45464a;
+}
+.paste-editor #cancel-paste {
+    margin: 0 0 11px -4px;
+    min-height: 33px;
+    padding: 5px 4px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 450;
+}
+.paste-editor h2 {
+    margin: 0 0 16px;
+    font:
+        620 20px/1.26 Inter,
+        system-ui,
+        sans-serif;
+    letter-spacing: -0.02em;
+}
+.paste-editor #paste-input {
+    display: block;
+    padding: 12px 14px;
+    min-height: 90px;
+    font-size: 16px;
+    border-radius: 12px;
+    border: 0;
+    background: var(--paste-bg);
+}
+.paste-editor #paste-input::placeholder {
+    color: var(--muted);
+}
+.paste-editor #paste-hint:not(:empty),
+.paste-editor .paste-recipient {
+    display: block;
+    margin: 10px 0;
+    font-size: 13px;
+    line-height: 1.48;
+    color: var(--muted);
+}
+.paste-editor .paste-question {
+    font-size: 14px;
+    font-weight: 520;
+    margin-top: 15px;
+}
+.paste-editor #paste-source {
+    margin-top: 8px;
+    width: auto;
+    max-width: 100%;
+    border: 0;
+    border-radius: 5px;
+    padding: 5px 0;
+    min-height: 32px;
+    font-size: 13px;
+    color: var(--muted);
+    background-color: var(--bg);
+}
+.paste-editor #paste-allow {
+    color: var(--paste-ink);
+    font-size: 13px;
+}
+.paste-editor #translate-paste {
+    width: 100%;
+    min-height: 43px;
+    margin-top: 16px;
+    text-align: center;
+    font:
+        550 14px/1.35 Inter,
+        system-ui,
+        sans-serif;
+    border-radius: 9px;
+    background-color: var(--paste-action);
+    color: var(--paste-ink);
+}
+.paste-editor #translate-paste:disabled {
+    color: var(--muted);
+}
+.paste-editor #translate-paste:hover:not(:disabled) {
+    background-color: var(--paste-hover);
+}
+.paste-editor #translate-paste:active:not(:disabled) {
+    background-color: var(--paste-pressed);
+}
+.paste-editor :focus-visible {
+    outline-color: var(--paste-ink);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .paste-editor button {
+        transition:
+            background-color 140ms,
+            color 140ms;
+    }
+}

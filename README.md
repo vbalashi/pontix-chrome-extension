@@ -84,6 +84,18 @@ npm run build    # Build Supabase client
 3. Click "Load unpacked"
 4. Select the `build/` directory
 
+### Use your 2000NL account
+
+Open the Pontix side panel and sign in to 2000NL. Approve access in the 2000NL window. Pontix reuses that session when you reopen the panel. You can disconnect from the panel.
+
+Choose the source language above the selection, or choose Auto to use the page language. Dictionary lookup lists matching entries. Find examples also searches expression fields. Translate with context uses your 2000NL account’s target language and displays a literal translation when the platform supplies one. These actions use the account connection without a personal provider key.
+
+Generate card opens a preview. Saving that preview creates an entry in your own dictionary. On an exact lookup result, use the actions offered for that entry to copy it, start learning, or record Remember or Forgot. Each change requires its own click.
+
+Profiles, provider keys, and the automatic personal-provider option are in Settings. Enabling personal providers sends subsequent selections to the configured translation blocks alongside 2000NL. Prior installations that selected personal providers keep that preference.
+
+The Chrome Web Store and unpacked builds use the registered extension ID `ofmhmmhipihfilncknbacapjhdfhjnhn`. If you used an earlier unpacked build with a different ID, Chrome keeps its settings under that earlier ID. See the [Connect smoke checklist](docs/2000nl-smoke-checklist.md) for registration and verification.
+
 ## Permissions
 
 The extension requires host permissions for translation APIs as well as Google

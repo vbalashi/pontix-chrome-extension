@@ -1,0 +1,154 @@
+#sheet #history-back {
+    margin: 0 0 11px -4px;
+    min-height: 33px;
+    padding: 6px 4px;
+    font-size: 12px;
+    font-weight: 400;
+}
+#sheet .history-heading {
+    font-size: 20px;
+    font-weight: 620;
+    letter-spacing: normal;
+    margin: 0 0 8px;
+}
+#sheet .history-lemma {
+    font: 600 32px/1.08 var(--serif);
+    letter-spacing: -0.6px;
+    margin: 0;
+}
+.history-record .sense-box {
+    margin-top: 12px;
+}
+.history-meta {
+    color: var(--muted);
+    font-size: 13px;
+    margin-top: 6px;
+}
+.history-meta:empty {
+    display: none;
+}
+.history-meta b {
+    color: var(--fg);
+    font-weight: 550;
+}
+.history-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 16px 0;
+}
+.history-filters button,
+.history-filters input {
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    padding: 8px 11px;
+    min-height: 36px;
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.35;
+}
+.history-filters button {
+    color: var(--muted);
+    font-weight: 500;
+}
+.history-filters button:is([aria-pressed='true'], [aria-expanded='true']) {
+    color: var(--sense-fg);
+    background-color: var(--sense-bg);
+    border-color: color-mix(in srgb, var(--sense-fg) 40%, var(--sense-bg));
+}
+.history-filters button:is([aria-pressed='true'], [aria-expanded='true']):hover {
+    background-color: var(--sense-hover);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .history-filters button {
+        transition:
+            color 140ms ease,
+            background-color 140ms ease,
+            border-color 140ms ease;
+    }
+}
+@media (forced-colors: active) {
+    .history-filters button:is([aria-pressed='true'], [aria-expanded='true']) {
+        border-color: Highlight;
+        outline: 1px solid Highlight;
+    }
+}
+.history-filters input {
+    flex: 1 1 120px;
+    min-width: 120px;
+    padding-inline: 5px;
+}
+.history-range {
+    margin-top: -8px;
+}
+.history-date {
+    margin: 20px 0 5px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.49;
+}
+.history-slot {
+    min-height: 65px;
+    margin-block: 4px;
+}
+.history-entry {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+    padding: 10px 6px;
+    border-radius: 9px;
+    line-height: 1.35;
+}
+.history-entry > span {
+    min-width: 0;
+}
+.history-entry:hover:not(:disabled) {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--sense-link);
+}
+.history-title {
+    display: block;
+    font: 600 20px/1.2 var(--serif);
+}
+.history-sense {
+    display: block;
+    margin-top: 3px;
+    font-weight: 400;
+    font-size: 13px;
+    line-height: 1.35;
+}
+.history-entry time {
+    margin-top: 2px;
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.history-entry time::after {
+    content: '›';
+    margin-inline-start: 10px;
+}
+.history-link {
+    display: block;
+    color: var(--sense-link);
+    font-size: 13px;
+    min-height: 32px;
+    margin-top: 17px;
+    padding-inline: 0;
+}
+#history-back:focus-visible,
+:is(.history-library, .history-record) :is(button, input):focus-visible {
+    outline: 2px solid var(--sense-link);
+    outline-offset: 2px;
+}
+@media (max-width: 319px) {
+    #sheet .history-lemma {
+        font-size: 29px;
+    }
+    .history-filters button {
+        padding-inline: 9px;
+    }
+}

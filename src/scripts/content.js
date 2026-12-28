@@ -10,7 +10,23 @@ if (window.translatorExtensionLoaded) {
     let maxWordCount = 25; // Default maximum word count for translation
 
     // Selection tracking variables
-    let lastSelection = "";
+    let lastSelection = null;
+    let selectionRoot = null;
+    function rememberSelectionRoot(event) {
+        const root = event.composedPath()[0]?.getRootNode?.();
+        selectionRoot = root instanceof ShadowRoot ? root : null;
+    }
+
+    let navigationKey;
+    let navigationId;
+    function currentNavigationId() {
+        const key = window.location.href + '|' + (window.navigation?.currentEntry?.id || '');
+        if (key !== navigationKey) {
+            navigationKey = key;
+            navigationId = Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('');
+        }
+        return navigationId;
+    }
     let selectionTimeout = null;
     let isMouseDown = false; // Track mouse state
     let mouseUpTimeout = null; // Additional timeout for mouse release
@@ -29,11 +45,22 @@ if (window.translatorExtensionLoaded) {
         try {
             loadExtensionSettings();
             setupSelectionHandlers();
+            globalThis.PontixFrames?.observe(document, (doc, capture, languageCode) => {
+                if (capture.selectedText.length > PontixReadingContext.MAX_SELECTION ||
+                    capture.selectedText.split(/\s+/).length > maxWordCount) {
+                    sendToSidePanel('', '', 'Selection too long');
+                    return;
+                }
+                lastSelection = null;
+                globalThis.PontixFrames.mark(doc);
+                sendToSidePanel(capture.selectedText, capture.sentence, null, {...capture.locator, languageCode});
+            });
 
             // Test if chrome.runtime is available
             if (chrome && chrome.runtime) {
                 // Notify background script
                 chrome.runtime.sendMessage({
+                    version: 1,
                     action: "contentScriptLoaded",
                     hostname: window.location.hostname,
                     url: window.location.href
@@ -78,17 +105,19 @@ if (window.translatorExtensionLoaded) {
         console.log("🎯 Setting up selection handlers for side panel");
 
         try {
-            // Track mouse state to ensure we wait for button release
+            // Capture before the page can stop propagation and leave the drag latched.
+            const listen = { capture: true, passive: true };
+            for (const type of ['mousedown', 'touchend', 'keyup']) {
+                document.addEventListener(type, rememberSelectionRoot, listen);
+            }
             document.addEventListener('mousedown', () => {
                 isMouseDown = true;
-                console.log("🖱️ Mouse down detected");
-            }, { passive: true });
+                clearTimeout(selectionTimeout);
+            }, listen);
 
-            document.addEventListener('mouseup', (event) => {
+            document.addEventListener('mouseup', () => {
                 isMouseDown = false;
                 const currentTime = Date.now();
-
-                console.log("🖱️ Mouse up detected");
 
                 // Check if this is potentially part of a double-click
                 const timeSinceLastClick = currentTime - lastClickTime;
@@ -98,7 +127,6 @@ if (window.translatorExtensionLoaded) {
                 lastMouseUpTime = currentTime;
 
                 if (isDoubleClick) {
-                    console.log("🖱️ Double-click detected, extending delay to allow for selection expansion");
                     // Clear any existing timeouts
                     if (mouseUpTimeout) clearTimeout(mouseUpTimeout);
                     if (doubleClickTimeout) clearTimeout(doubleClickTimeout);
@@ -120,41 +148,12 @@ if (window.translatorExtensionLoaded) {
                         }
                     }, 200);
                 }
-            }, { passive: true });
+            }, listen);
 
-            // Remove the duplicate mouseup listener to avoid double processing
-            // document.addEventListener('mouseup', handleSelectionChange, { passive: true });
-
-            // Keep other event types for compatibility
-            document.addEventListener('touchend', handleSelectionChange, { passive: true });
-            document.addEventListener('keyup', handleSelectionChange, { passive: true });
-
-            // Use passive listener for selectionchange with longer debounce to work well with our new logic
-            document.addEventListener('selectionchange', debounce(handleSelectionChange, 400), { passive: true });
-
-            // Add specific handling for sites that use shadow DOM or custom selection
-            // Check for Shadow DOM elements
-            if (document.querySelector('[data-reactroot]') ||
-                document.querySelector('[data-testid]') ||
-                window.location.hostname.includes('amazon.com')) {
-                console.log("🔍 Detected special site, adding enhanced selection detection");
-
-                // Add capture phase listeners for better compatibility with React/Amazon sites
-                // But avoid duplicate mouseup handling by using a flag
-                document.addEventListener('mouseup', (event) => {
-                    // Only handle if the main mouseup handler hasn't processed this in the last 50ms
-                    if (Date.now() - lastMouseUpTime > 50) {
-                        handleSelectionChange();
-                    }
-                }, { capture: true, passive: true });
-
-                document.addEventListener('selectionchange', debounce(handleSelectionChange, 300), { capture: true, passive: true });
-
-                // Also listen on document body for sites that intercept events
-                if (document.body) {
-                    document.body.addEventListener('touchend', handleSelectionChange, { passive: true });
-                }
-            }
+            window.addEventListener('blur', () => { isMouseDown = false; });
+            document.addEventListener('touchend', handleSelectionChange, listen);
+            document.addEventListener('keyup', handleSelectionChange, listen);
+            document.addEventListener('selectionchange', debounce(handleSelectionChange, 400), listen);
 
             console.log("✅ Selection event listeners added");
         } catch (error) {
@@ -165,6 +164,30 @@ if (window.translatorExtensionLoaded) {
         if (chrome && chrome.runtime && chrome.runtime.onMessage) {
             chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 try {
+                    if (request.action === 'pontixReaderReady' && globalThis.PontixFrames) {
+                        if (sender.id !== chrome.runtime.id || sender.tab ||
+                            sender.url !== chrome.runtime.getURL('html/sidebar.html')) return false;
+                        sendResponse({ ready: true });
+                        if (request.restore === true && !isMouseDown && !window.getSelection()?.isCollapsed) {
+                            lastSelection = null;
+                            lastProcessedTime = 0;
+                            processSelection();
+                        }
+                        return false;
+                    }
+                    if (request.action === 'readerDocument' && globalThis.PontixFrames) {
+                        if (sender.id !== chrome.runtime.id || sender.tab ||
+                            (sender.url && sender.url !== chrome.runtime.getURL(chrome.runtime.getManifest().background.service_worker))) return false;
+                        globalThis.PontixFrames.mark(null);
+                        sendResponse({ navigationId: currentNavigationId() });
+                        return false;
+                    }
+                    if (request.action === 'checkSelectionDocument') {
+                        const worker = sender.id === chrome.runtime.id && !sender.tab &&
+                            (!sender.url || sender.url === chrome.runtime.getURL(chrome.runtime.getManifest().background.service_worker));
+                        sendResponse({ current: worker && request.navigationId === currentNavigationId() && (globalThis.PontixFrames?.current() ?? true) });
+                        return false;
+                    }
                     if (request.action === "updateSettings") {
                         if (request.settings && request.settings.maxWordCount) {
                             maxWordCount = request.settings.maxWordCount;
@@ -186,7 +209,6 @@ if (window.translatorExtensionLoaded) {
         try {
             // Don't process selections while mouse is still down (user is still selecting)
             if (isMouseDown) {
-                console.log("⏸️ Mouse still down, waiting for release...");
                 return;
             }
 
@@ -207,69 +229,66 @@ if (window.translatorExtensionLoaded) {
     // Process the current selection
     function processSelection() {
         try {
+            if (isMouseDown) return;
             // Prevent rapid duplicate processing
             const currentTime = Date.now();
             if (currentTime - lastProcessedTime < MIN_PROCESS_INTERVAL) {
-                console.log("⏸️ Skipping duplicate selection processing (too soon after last processing)");
                 return;
             }
 
-            const selection = window.getSelection();
-            if (!selection) {
-                console.log("No selection object available");
-                return;
+            let focused = document.activeElement;
+            while (focused?.shadowRoot?.activeElement) {
+                focused = focused.shadowRoot.activeElement;
             }
-
-            let selectedText = selection.toString().trim();
-
-            // Fallback for sites that don't properly expose selection
-            if (!selectedText && selection.rangeCount > 0) {
-                try {
-                    const range = selection.getRangeAt(0);
-                    selectedText = range.toString().trim();
-                } catch (e) {
-                    console.log("Range selection extraction failed:", e);
+            if (globalThis.PontixFrames && (focused?.isContentEditable || focused?.matches('input,textarea,select,iframe'))) return;
+            let range = null;
+            let selectedText = '';
+            if (focused?.matches('input,textarea')) {
+                // A form control can coexist with an unrelated document Range.
+                // Inspect only its selected substring and never a masked value.
+                const sensitive = /(?:^|\s)(?:current-password|new-password|one-time-code|cc-\S+)(?:\s|$)/i;
+                if (focused.type === 'password' || sensitive.test(focused.autocomplete)) return;
+                const mask = getComputedStyle(focused).webkitTextSecurity;
+                if (mask && mask !== 'none') return;
+                if (focused.selectionStart !== focused.selectionEnd) {
+                    selectedText = focused.value.slice(focused.selectionStart, focused.selectionEnd).trim();
                 }
+            } else {
+                const local = selectionRoot?.isConnected && selectionRoot.getSelection?.();
+                const selection = local?.rangeCount ? local : window.getSelection();
+                if (!selection) return;
+                range = selection.rangeCount ? selection.getRangeAt(0) : null;
+                selectedText = selection.toString().trim() || range?.toString().trim() || '';
             }
 
-            // Additional fallback for Amazon and similar sites
             if (!selectedText) {
-                // Try to get selected text from any focused element
-                const activeElement = document.activeElement;
-                if (activeElement && (activeElement.tagName === 'INPUT' || activeElement.tagName === 'TEXTAREA')) {
-                    const start = activeElement.selectionStart;
-                    const end = activeElement.selectionEnd;
-                    if (start !== end) {
-                        selectedText = activeElement.value.substring(start, end).trim();
-                    }
-                }
-            }
-
-            // Expand selection to include complete words
-            if (selectedText && selection.rangeCount > 0) {
-                try {
-                    const expandedText = expandToCompleteWords(selection, selectedText);
-                    if (expandedText && expandedText !== selectedText) {
-                        console.log("🔍 Expanded selection from:", selectedText, "to:", expandedText);
-                        selectedText = expandedText;
-                    }
-                } catch (e) {
-                    console.log("Word expansion failed, using original selection:", e);
-                }
-            }
-
-            // Skip if no selection or same as last selection
-            if (!selectedText || selectedText === lastSelection) {
-                if (!selectedText && lastSelection) {
-                    // Selection was cleared
-                    sendToSidePanel("", "");
-                    lastSelection = "";
-                }
+                if (lastSelection) sendToSidePanel("", "");
+                lastSelection = null;
                 return;
             }
 
-            // Update tracking variables
-            lastSelection = selectedText;
+            // Keep the offsets from capture time. A live Range changes as the DOM changes.
+            const startNode = range?.startContainer || focused;
+            const endNode = range?.endContainer || focused;
+            const startOffset = range?.startOffset ?? focused?.selectionStart;
+            const endOffset = range?.endOffset ?? focused?.selectionEnd;
+            const navigation = currentNavigationId();
+            const { MAX_SELECTION } = PontixReadingContext;
+            const keyText = selectedText.length <= MAX_SELECTION ? selectedText : null;
+            if (lastSelection?.navigation === navigation && lastSelection.text === keyText &&
+                lastSelection.startNode === startNode && lastSelection.startOffset === startOffset &&
+                lastSelection.endNode === endNode && lastSelection.endOffset === endOffset) {
+                return;
+            }
+
+            const capture = PontixReadingContext.capture(range, selectedText);
+            if (!capture) return;
+            lastSelection = { navigation, text: keyText, startNode, startOffset, endNode, endOffset };
+            if (capture.selectedText.length > MAX_SELECTION) {
+                sendToSidePanel("", "", `Selection too long (maximum ${MAX_SELECTION} characters)`);
+                return;
+            }
+            selectedText = capture.selectedText;
             lastProcessedTime = currentTime;
 
             // Check word count limit
@@ -280,140 +299,15 @@ if (window.translatorExtensionLoaded) {
                 return;
             }
 
-            // Extract sentence context
-            const sentence = extractSentence(selectedText, selection);
-            const locator = captureSelectionLocator(selection, selectedText);
-
-            console.log("📝 Text selected:", {
-                selectedTextLength: selectedText.length,
-                wordCount: wordCount,
-                sentenceLength: sentence ? sentence.length : 0,
-                hostname: window.location.hostname
-            });
+            const { sentence, locator } = capture;
 
             // Send to side panel
-            sendToSidePanel(selectedText, sentence, null, locator);
+            const startElement = startNode?.nodeType === Node.ELEMENT_NODE ? startNode : startNode?.parentElement;
+            const sourceLanguage = startElement?.closest('[lang]')?.lang ?? document.documentElement.lang;
+            globalThis.PontixFrames?.mark(null);
+            sendToSidePanel(selectedText, sentence, null, { ...locator, languageCode: sourceLanguage });
         } catch (error) {
             console.error("Error processing selection:", error);
-        }
-    }
-
-    // Expand partial word selections to include complete words
-    function expandToCompleteWords(selection, originalText) {
-        try {
-            if (!selection || selection.rangeCount === 0) {
-                return originalText;
-            }
-
-            const range = selection.getRangeAt(0);
-            const container = range.commonAncestorContainer;
-
-            // Get the full text content
-            let fullText = '';
-            let textNode = null;
-
-            if (container.nodeType === Node.TEXT_NODE) {
-                fullText = container.textContent || '';
-                textNode = container;
-            } else {
-                // Find the text node containing our selection
-                const walker = document.createTreeWalker(
-                    container,
-                    NodeFilter.SHOW_TEXT,
-                    null,
-                    false
-                );
-
-                let node;
-                while (node = walker.nextNode()) {
-                    const nodeText = node.textContent || '';
-                    if (nodeText.includes(originalText)) {
-                        fullText = nodeText;
-                        textNode = node;
-                        break;
-                    }
-                }
-
-                // Fallback: use container's text content
-                if (!fullText) {
-                    fullText = container.textContent || '';
-                }
-            }
-
-            if (!fullText || !originalText) {
-                return originalText;
-            }
-
-            // Find the position of the original selection in the full text
-            const selectionIndex = fullText.indexOf(originalText);
-            if (selectionIndex === -1) {
-                return originalText;
-            }
-
-            // Define word boundary characters (non-word characters)
-            const wordBoundaryRegex = /[^\w\u00C0-\u024F\u1E00-\u1EFF\u0400-\u04FF\u0100-\u017F]/;
-
-            // Find the start of the word by going backwards
-            let wordStart = selectionIndex;
-            while (wordStart > 0 && !wordBoundaryRegex.test(fullText[wordStart - 1])) {
-                wordStart--;
-            }
-
-            // Find the end of the word by going forwards
-            let wordEnd = selectionIndex + originalText.length;
-            while (wordEnd < fullText.length && !wordBoundaryRegex.test(fullText[wordEnd])) {
-                wordEnd++;
-            }
-
-            // Extract the expanded text
-            const expandedText = fullText.substring(wordStart, wordEnd).trim();
-
-            // Only return expanded text if it's actually different and reasonable
-            if (expandedText &&
-                expandedText !== originalText &&
-                expandedText.length > originalText.length &&
-                expandedText.length <= originalText.length + 50) { // Prevent excessive expansion
-
-                return expandedText;
-            }
-
-            return originalText;
-        } catch (error) {
-            console.error("Error expanding to complete words:", error);
-            return originalText;
-        }
-    }
-
-    // Send selection data to side panel via background script
-    function captureSelectionLocator(selection, selectedText) {
-        try {
-            if (!selection || selection.rangeCount === 0) return {};
-            const range = selection.getRangeAt(0);
-            const container = range.commonAncestorContainer;
-            const root = container.nodeType === Node.TEXT_NODE ? container.parentNode : container;
-            const containerText = (root?.textContent || container.textContent || '').replace(/\s+/g, ' ').trim();
-            if (!containerText) return {};
-
-            const preRange = range.cloneRange();
-            preRange.selectNodeContents(root);
-            preRange.setEnd(range.startContainer, range.startOffset);
-            const rawStart = preRange.toString().replace(/\s+/g, ' ').trim().length;
-            const normalizedSelection = String(selectedText || '').replace(/\s+/g, ' ').trim();
-            let rangeStart = rawStart;
-            if (normalizedSelection && containerText.slice(rawStart, rawStart + normalizedSelection.length) !== normalizedSelection) {
-                const nearbyStart = Math.max(0, rawStart - 80);
-                const nearby = containerText.indexOf(normalizedSelection, nearbyStart);
-                rangeStart = nearby >= 0 ? nearby : containerText.indexOf(normalizedSelection);
-            }
-            if (rangeStart < 0) return { containerText };
-            return {
-                containerText,
-                rangeStart,
-                rangeEnd: rangeStart + normalizedSelection.length,
-            };
-        } catch (error) {
-            console.error("Error capturing selection locator:", error);
-            return {};
         }
     }
 
@@ -424,23 +318,17 @@ if (window.translatorExtensionLoaded) {
                 return;
             }
 
-            console.log('🚀 Content script sending to background:', {
-                selectedTextLength: selectedText ? selectedText.length : 0,
-                sentenceLength: sentence ? sentence.length : 0,
-                error: error,
-                hostname: window.location.hostname
-            });
-
             chrome.runtime.sendMessage({
+                version: 1,
                 action: 'textSelected',
                 selectedText: selectedText,
                 sentence: sentence,
                 error: error,
                 hostname: window.location.hostname,
                 pageUrl: window.location.href,
-                pageTitle: document.title || '',
-                languageCode: document.documentElement.lang || '',
-                navigationId: `${window.location.origin}${window.location.pathname}:${performance.timeOrigin || Date.now()}`,
+                pageTitle: (document.title || '').slice(0, 200),
+                languageCode: (locator.languageCode ?? document.documentElement.lang ?? '').slice(0, 32),
+                navigationId: currentNavigationId(),
                 containerText: locator.containerText || '',
                 rangeStart: locator.rangeStart,
                 rangeEnd: locator.rangeEnd,
@@ -450,82 +338,6 @@ if (window.translatorExtensionLoaded) {
             });
         } catch (e) {
             console.error("Error sending message to side panel:", e);
-        }
-    }
-
-    // Extract sentence context from selection
-    function extractSentence(selectedText, selection) {
-        try {
-            if (!selection || selection.rangeCount === 0) {
-                return selectedText;
-            }
-
-            const range = selection.getRangeAt(0);
-            const container = range.commonAncestorContainer;
-
-            // Get the text content of the container
-            let containerText = '';
-            if (container.nodeType === Node.TEXT_NODE) {
-                containerText = container.parentElement?.textContent || container.textContent || '';
-            } else {
-                containerText = container.textContent || '';
-            }
-
-            // Find the selected text within the container
-            const selectedIndex = containerText.indexOf(selectedText);
-            if (selectedIndex === -1) {
-                return selectedText;
-            }
-
-            // Extract surrounding sentence
-            return extractSentenceFromText(containerText, selectedText, selectedIndex);
-        } catch (error) {
-            console.error("Error extracting sentence:", error);
-            return selectedText;
-        }
-    }
-
-    // Extract sentence from full text
-    function extractSentenceFromText(fullText, selectedText, selectionIndex) {
-        try {
-            // Define sentence-ending punctuation
-            const sentenceEnders = /[.!?]+/g;
-
-            // Find sentence boundaries
-            let start = 0;
-            let end = fullText.length;
-
-            // Look backwards for sentence start
-            for (let i = selectionIndex - 1; i >= 0; i--) {
-                if (sentenceEnders.test(fullText[i])) {
-                    start = i + 1;
-                    break;
-                }
-            }
-
-            // Look forwards for sentence end
-            for (let i = selectionIndex + selectedText.length; i < fullText.length; i++) {
-                if (sentenceEnders.test(fullText[i])) {
-                    end = i + 1;
-                    break;
-                }
-            }
-
-            // Extract and clean the sentence
-            let sentence = fullText.substring(start, end).trim();
-
-            // Clean up extra whitespace
-            sentence = sentence.replace(/\s+/g, ' ');
-
-            // Limit sentence length
-            if (sentence.length > 500) {
-                sentence = sentence.substring(0, 500) + '...';
-            }
-
-            return sentence || selectedText;
-        } catch (error) {
-            console.error("Error extracting sentence from text:", error);
-            return selectedText;
         }
     }
 

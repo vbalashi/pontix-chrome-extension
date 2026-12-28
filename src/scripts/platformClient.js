@@ -1,9 +1,9 @@
-import { shouldAttach2000NlBearer } from './security.js';
+import { shouldAttach2000NlBearer, validUuid } from './security.js';
 import { freezeActionEnvelope } from './sourceBinding.js';
 
 export const PONTIX_2000NL_SESSION_KEY = 'pontix2000nlConnectSession';
 export const PONTIX_2000NL_PENDING_CONNECT_KEY = 'pontix2000nlPendingConnect';
-export const DEFAULT_2000NL_BASE_URL = 'https://2000.dilum.io';
+export const DEFAULT_2000NL_BASE_URL = 'https://app.2000nl.app';
 export const DEFAULT_2000NL_CLIENT_ID = 'pontix_chrome';
 
 const PLATFORM_ACTIONS_PATH = '/api/platform/v1/actions';
@@ -90,6 +90,10 @@ export async function start2000NlConnect(params = {}) {
     });
     if (stateOwner.generation !== generation) return sessionChanged();
     const redirect = new URL(redirectedTo);
+    const expectedRedirect = new URL(redirectUri);
+    if (redirect.origin !== expectedRedirect.origin || redirect.pathname !== expectedRedirect.pathname) {
+        return { success: false, error: 'unexpected_connect_redirect' };
+    }
     const error = redirect.searchParams.get('error');
     if (error) return { success: false, error };
     if (redirect.searchParams.get('state') !== state) {
@@ -223,39 +227,175 @@ export async function get2000NlSessionState(params = {}) {
     return { success: true, session: publicSessionState(session) };
 }
 
-export async function performPlatformLookup(params = {}) {
+export async function postPlatformQuery(params, path, body, failureCode) {
+    return requestPlatform(params, path, 'POST', body, failureCode);
+}
+
+export async function getReaderAccess(params) {
+    return requestPlatform(params, '/api/platform/v1/reader-access', 'GET', undefined, 'access_unavailable');
+}
+
+export async function getCollectionPage(params, languageCode, cursor) {
+    const query = new URLSearchParams({ languageCode, limit: '100' });
+    if (cursor) query.set('cursor', JSON.stringify(cursor));
+    return requestPlatform(params, '/api/platform/v1/collections?' + query, 'GET', undefined, 'collections_failed');
+}
+
+export async function getPanelEntry(params, entryId) {
+    if (!validUuid(entryId)) return { success: false, error: 'invalid_entry_id' };
+    return requestPlatform(params, '/api/platform/v1/entries/' + entryId, 'GET', undefined, 'entry_unavailable');
+}
+
+async function requestPlatform(params, path, method, body, failureCode) {
+    const state = coordinator(params.storage);
+    const generation = state.generation;
     const sessionResult = await getValid2000NlSession(params);
     if (!sessionResult.success) return sessionResult;
-    const baseUrl = normalizeBaseUrl(params.baseUrl || DEFAULT_2000NL_BASE_URL);
-    const url = `${baseUrl}${PLATFORM_LOOKUP_PATH}`;
-    const headers = { 'Content-Type': 'application/json' };
+    if (state.generation !== generation) return sessionChanged();
+    if (params.expectedUserId && sessionResult.session.user?.id !== params.expectedUserId) return sessionChanged();
+    const url = normalizeBaseUrl(params.baseUrl) + path;
     if (!shouldAttach2000NlBearer(url)) {
         return { success: false, error: 'platform_route_not_allowlisted' };
     }
-    headers.Authorization = `Bearer ${sessionResult.session.access_token}`;
-
-    const response = await params.fetchImpl(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-            query: params.query,
-            languageCode: params.languageCode || 'nl',
-            contextText: params.contextText || '',
-            intent: params.intent || 'pontix-selection',
-            includeUserState: true,
-            includeTranslations: true,
-        }),
-    });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) {
-        return {
-            success: false,
-            error: payload?.error || 'platform_lookup_failed',
-            status: response.status,
-            detail: payload?.detail,
-        };
+    // A refresh or a collection preflight can outlive the selected document.
+    if (params.requiredBinding && !await params.isCurrentBinding(params.requiredBinding)) {
+        return { success: false, error: 'stale_selection' };
     }
-    return { success: true, result: payload };
+    if (state.generation !== generation) return sessionChanged();
+    const response = await params.fetchImpl(url, {
+        method,
+        ...(method === 'GET' && { cache: 'no-store' }),
+        redirect: 'error',
+        headers: {
+            ...(method === 'POST' && { 'Content-Type': 'application/json' }),
+            Authorization: `Bearer ${sessionResult.session.access_token}`,
+        },
+        ...(method === 'POST' && { body: JSON.stringify(body) }),
+    });
+    const payload = await response.json().catch(() => null);
+    if (state.generation !== generation) return sessionChanged();
+    if (!response.ok || !payload) {
+        const error = typeof payload?.error === 'string' && /^[a-z0-9_]{1,80}$/.test(payload.error)
+            ? payload.error : failureCode;
+        return { success: false, error, status: response.status };
+    }
+    return params.includeAccount
+        ? { success: true, result: payload, accountId: sessionResult.session.user?.id }
+        : { success: true, result: payload };
+}
+
+export async function performPlatformLookup(params = {}) {
+    return postPlatformQuery(params, PLATFORM_LOOKUP_PATH, {
+        query: params.query,
+        languageCode: params.languageCode || undefined,
+        contextText: params.contextText || '',
+        intent: params.intent || 'dictionary-lookup',
+        includeUserState: params.includeUserState !== false,
+        includeTranslations: params.includeTranslations !== false,
+    }, 'platform_lookup_failed');
+}
+
+// The platform may use the first built-in article translation in the
+// summary when no account translation is ready. It has no target tag.
+export function readingMeaning(item, target) {
+    const content = item.entry.content || {};
+    const metadata = item.translation || content.translation;
+    const code = value => typeof value === 'string' ? value.toLowerCase().split(/[-_]/)[0] : '';
+    const accountLanguage = code(metadata?.targetLanguageCode);
+    const translationLanguage = metadata?.status === 'ready' ? accountLanguage : '';
+    const translations = Object.entries(content.meanings?.[0]?.translations || {}).map(([key, value]) => [
+        code(key), (Array.isArray(value) ? value : [value]).filter(v => typeof v === 'string').join('; '),
+    ]);
+    const summary = content.summary || {};
+    const builtIn = translations.find(([, value]) => value && value === summary.definitionTranslation);
+    const definitionLanguage = builtIn?.[0] || translationLanguage;
+    const nativeTranslation = translations.find(([language]) => language === target)?.[1] || '';
+    const translated = translationLanguage === target;
+    const text = value => typeof value === 'string' ? value.trim().slice(0, 8000) : '';
+    const label = (translated && text(content.headwordTranslation)) || text(nativeTranslation);
+    const description = definitionLanguage === target ? text(summary.definitionTranslation) : '';
+    return {
+        personal: item.dictionary?.kind === 'user' && item.availableActions?.includes('update-user-entry') === true,
+        accountLanguage, translationLanguage,
+        definitionLanguage, nativeTranslation, label, description,
+        example: text(summary.example),
+        exampleTranslation: translated ? text(summary.exampleTranslation) : '',
+    };
+}
+
+export async function lookupPanelDictionary(params) {
+    const response = await performPlatformLookup({ ...params, includeUserState: true, includeAccount: true });
+    if (!response.success) return response;
+    const items = response.result.items;
+    if (!Array.isArray(items)) return { success: false, error: 'invalid_lookup_response' };
+    // Skipping a malformed row can turn an incomplete lookup into an offer to create a duplicate.
+    if (params.readingTarget && items.some(item => !validUuid(item?.entry?.id) ||
+        typeof item.entry.headword !== 'string' || !item.entry.headword.trim() ||
+        !/^[a-z]{2,3}$/.test(item.entry.languageCode || '') ||
+        (params.languageCode && item.entry.languageCode !== params.languageCode) ||
+        typeof item.match?.relation !== 'string' || !item.match.relation)) {
+        return { success: false, error: 'invalid_lookup_response' };
+    }
+    const text = value => typeof value === 'string' ? value : '';
+    return {
+        success: true,
+        result: {
+            items: items.filter(item => typeof item?.entry?.headword === 'string').map(item => {
+                const { entry, dictionary, match } = item;
+                const capability = item.cardCapabilitiesByType?.['word-to-definition'];
+                const canCollect = match?.relation === 'exact' && validUuid(entry.id) &&
+                    Array.isArray(item.availableActions) && item.availableActions.includes('add-to-list');
+                const actions = [];
+                if (item.availableActions?.includes('copy-to-user-dictionary') && dictionary?.kind !== 'user') actions.push('save');
+                if (capability?.actions?.includes('start-learning')) actions.push('train');
+                if (capability?.actions?.includes('review-card')) {
+                    if (capability.reviewResults?.includes('success')) actions.push('remember');
+                    if (capability.reviewResults?.includes('fail')) actions.push('forgot');
+                }
+                return {
+                    entryId: text(entry.id), ownerId: text(response.accountId), languageCode: text(entry.languageCode),
+                    matchRelation: text(match?.relation), actions,
+                    ...(canCollect && {
+                        canCollect: true,
+                        collectionIds: Array.isArray(item.listMemberships) ? item.listMemberships
+                            .filter(list => list?.kind === 'user' && validUuid(list.id))
+                            .map(list => list.id) : [],
+                    }),
+                    ...(params.readingTarget && readingMeaning(item, params.readingTarget)),
+                    ...(text(dictionary?.name) && { dictionaryName: dictionary.name }),
+                    headword: entry.headword, partOfSpeech: text(entry.partOfSpeech),
+                    definition: text(entry.content?.summary?.definition),
+                    definitionTranslation: text(entry.content?.summary?.definitionTranslation),
+                    headwordTranslation: text(entry.content?.headwordTranslation),
+                };
+            }),
+        },
+    };
+}
+
+export async function translatePlatformText(params) {
+    const response = await postPlatformQuery(params, '/api/platform/v1/text-translation', {
+        text: params.text,
+        contextText: params.contextText || undefined,
+        targetLanguageCode: params.targetLanguageCode,
+        sourceLanguageCode: params.sourceLanguageCode || 'auto',
+        purpose: 'pontix-phrase',
+    }, 'platform_translation_failed');
+    if (!response.success) return response;
+    const { status, translatedText, retryAfterMs } = response.result;
+    if (status === 'ready' && typeof translatedText === 'string' && translatedText.trim()) {
+        const { literalTranslatedText, translatorComment } = response.result;
+        return { success: true, result: {
+            status, translatedText,
+            ...(response.result.discussion === 'v1' && { discussion: true }),
+            ...(typeof literalTranslatedText === 'string' && literalTranslatedText.trim() ? { literalTranslatedText } : {}),
+            ...(typeof translatorComment === 'string' && translatorComment.trim() ? { translatorComment } : {}),
+        } };
+    }
+    if (status === 'pending' && Number.isSafeInteger(retryAfterMs) && retryAfterMs > 0) {
+        return { success: true, result: { status, retryAfterMs } };
+    }
+    return { success: false, error: 'invalid_translation_response' };
 }
 
 export function createPlatformActionRequest(params = {}) {
@@ -389,7 +529,7 @@ function publicSessionState(session) {
         connected: true,
         expiresAt: session.expires_at || null,
         scope: session.scope || '',
-        user: session.user || null,
+        user: session.user ? { id: session.user.id, email: session.user.email || null } : null,
         clientId: session.client_id || DEFAULT_2000NL_CLIENT_ID,
     };
 }
