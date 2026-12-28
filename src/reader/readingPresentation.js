@@ -220,3 +220,18 @@ export function offerExpression(panel, original, open) {
         node.replaceWith(link);
     }
 }
+
+export function showTranslationProgress(host) {
+    const status = el('div', '', 'translation-progress');
+    status.setAttribute('role', 'status');
+    const label = el('small', msg('Переводим…'), 'muted');
+    status.append(label);
+    host.replaceChildren(status);
+    const timer = setTimeout(() => {
+        if (status.isConnected) write(label, msg('Перевод занимает больше времени, чем обычно…'));
+    }, 8000);
+    return () => {
+        clearTimeout(timer);
+        status.remove();
+    };
+}

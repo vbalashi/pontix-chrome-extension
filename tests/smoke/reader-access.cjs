@@ -27,12 +27,34 @@ async function check(build, manifest) {
         },
     });
     const { startReading } = await import(pathToFileURL(path.join(html, 'readingHome.js')));
+    const { loadAligned } = await import(pathToFileURL(path.join(html, 'readingAccess.js')));
+    const original = { now: Date.now, timer: globalThis.setTimeout };
+    try {
+        let clock = 0, calls = 0;
+        Date.now = () => clock;
+        globalThis.setTimeout = (done, ms) => { clock += ms; done(); };
+        const pending = { success: true, result: { status: 'pending', retryAfterMs: 2000 } };
+        const load = (reader, current = () => true) =>
+            loadAligned({ reader, selection: { selectedText: 'huis' }, targets, current });
+        const ready = await load(() => ++calls === 7 ? { success: true, result: { status: 'ready' } } : pending);
+        assert.equal(ready.result.status, 'ready');
+        assert.equal(clock, 26000);
+        calls = 0;
+        assert.equal(await load(() => { calls++; return pending; }, () => calls === 0), null);
+        assert.equal(calls, 1);
+        const start = clock;
+        assert.equal(await load(() => pending), pending);
+        assert.ok(clock - start >= 50000 && clock - start < 60000);
+    } finally {
+        Date.now = original.now;
+        globalThis.setTimeout = original.timer;
+    }
     const access = {
         commercialEnabled: true, contextTranslation: 'premium_required',
         readerDiscussion: 'allowance_exhausted', aiRepliesRemaining: 0,
     };
     const calls = [];
-    let failure;
+    let failure, pause;
     async function reader(action, args) {
         if (action === 'readerAccess') return { success: true, result: { ...access } };
         calls.push(action);
@@ -42,6 +64,7 @@ async function check(build, manifest) {
         }
         assert.equal(action, 'accountPhrase');
         assert.deepEqual(args.targets, targets);
+        if (pause) await pause;
         if (failure) return { success: false, ...failure };
         const translations = targets.map(target => ({
             target, segments: [{ text: 'test', ids: [0] }], glosses: ['test'], note: '',
@@ -117,11 +140,46 @@ async function check(build, manifest) {
         assert.equal(document.querySelector('.ask-toggle').getAttribute('aria-expanded'), 'true');
         expectCalls();
 
-        for (failure of [{ status: 503 }, { status: 403, error: 'premium_required' }]) {
+        let resume;
+        pause = new Promise(resolve => { resume = resolve; });
+        await select();
+        let slow;
+        globalThis.setTimeout = (done, ms, ...args) => {
+            if (ms === 8000) slow = done;
+            return original.timer(done, ms, ...args);
+        };
+        try {
+            await click('#run');
+        } finally {
+            globalThis.setTimeout = original.timer;
+        }
+        expectCalls('accountPhrase');
+        const status = document.querySelector('.translation-progress[role=status]');
+        assert.match(status.textContent, /Переводим/);
+        slow();
+        assert.match(status.textContent, /больше времени/);
+        expectCalls();
+        resume();
+        await settle();
+        pause = undefined;
+        assert.equal(document.querySelector('.translation-progress'), null);
+        assert.equal(document.querySelectorAll('.translated').length, targets.length);
+
+        for (failure of [
+            { status: 502, error: 'provider_timeout' }, { status: 504 }, { error: 'timeout' },
+            { status: 502 }, { status: 503 }, { error: 'network' },
+            { status: 403, error: 'premium_required' },
+        ]) {
             await select();
             expectCalls();
             await click('#run');
             expectCalls('accountPhrase');
+            assert.equal(document.querySelector('.translation-progress'), null);
+            if (failure.status === 403) continue;
+            const expected = failure.error === 'network' ? /Проверьте соединение/
+                : failure.status === 504 || failure.error ? /Не дождались перевода/ : /Сервис перевода/;
+            assert.match(document.querySelector('#translations').textContent, expected);
+            assert.equal(document.querySelectorAll('#translations button').length, 1);
         }
         // A downgrade cannot revive the old Google grant or fall back automatically.
         assert.equal(document.querySelector('#follow-site').getAttribute('aria-checked'), 'false');

@@ -31,7 +31,7 @@ chrome.runtime.onConnect.addListener((port) => {
                         isCurrentBinding,
                         fetchImpl: (url, init) =>
                             fetch(url, {
-                                signal: AbortSignal.timeout(['accountPhrase', 'readerDiscussion'].includes(m.action) ? 50000 : 24000),
+                                signal: AbortSignal.timeout(['accountPhrase', 'accountTranslation', 'readerDiscussion'].includes(m.action) ? 50000 : 24000),
                                 ...init,
                                 redirect: 'error',
                             }),
@@ -39,8 +39,8 @@ chrome.runtime.onConnect.addListener((port) => {
                     m,
                 );
             }
-        } catch {
-            reply = { success: false, error: 'network' };
+        } catch (error) {
+            reply = { success: false, error: error?.name === 'TimeoutError' ? 'timeout' : 'network' };
         }
         try {
             port.postMessage(reply);

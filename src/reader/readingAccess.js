@@ -90,14 +90,20 @@ export async function loadAligned({ reader, selection, ownerId, targets, current
 }
 
 async function poll(reader, action, args, current) {
-    for (let i = 0; i < 5; i++) {
-        if (!current()) return null;
-        const response = await reader(action, args);
-        if (response.result?.status !== 'pending' || i === 4) return response;
-        await new Promise((done) =>
-            setTimeout(done, Math.min(6000, Math.max(500, response.result.retryAfterMs))),
-        );
+    // Only continue when the server explicitly reports work in progress.
+    const deadline = Date.now() + 60000;
+    let delay = 1000;
+    let response;
+    while (current()) {
+        if (response && Date.now() >= deadline) return response;
+        response = await reader(action, args);
+        if (!response.success || response.result?.status !== 'pending') return response;
+        const wait = Math.max(delay, response.result.retryAfterMs);
+        if (!Number.isFinite(wait) || Date.now() + wait >= deadline) return response;
+        await new Promise((done) => setTimeout(done, wait));
+        delay = Math.min(6000, delay * 2);
     }
+    return null;
 }
 
 // A sentence is a new, explicit translation scope, never a new page selection.

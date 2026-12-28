@@ -21,6 +21,7 @@ import {
 import { chooseMeaning, draftAccessNotice } from './readingLibrary.js';
 import { rememberForm, clearForms, showLibrary, showRecord } from './readingHistory.js';
 import {
+    showTranslationProgress,
     offerExpression,
     paintSource,
     decorateResults,
@@ -29,14 +30,14 @@ import {
 } from './readingPresentation.js';
 
 const $ = (id) => document.getElementById(id);
-// Both translation modes use the same platform. A service outage cannot
-// be fixed by retrying the same request without word alignment.
-const unavailable = (reply) => [502, 503, 504].includes(reply.status);
-function translationProblem(reply, account, fallback) {
+// A second format cannot resolve a delayed or failed provider request.
+function translationProblem(reply) {
     if (reply.status === 429) return msg('Слишком много запросов. Попробуйте позже.');
-    if (account && unavailable(reply)) return msg('2000nl временно недоступен. Попробуйте позже.');
+    if (reply.status === 504 || ['timeout', 'provider_timeout'].includes(reply.error)) return msg('Не дождались перевода. Попробуйте ещё раз.');
+    if ([502, 503].includes(reply.status)) return msg('Сервис перевода временно недоступен. Попробуйте позже.');
+    if (reply.error === 'network') return msg('Не удалось получить перевод. Проверьте соединение.');
     if (reply.result?.status === 'pending') return msg('Перевод ещё готовится.');
-    return fallback;
+    return null;
 }
 
 export async function startReading({ command, reader, session, open, home, state, theme, toast }) {
@@ -895,11 +896,11 @@ export async function startReading({ command, reader, session, open, home, state
         const current = () => rev === revision && attempt === loadId && account() === ownerId && permitted;
         const missing = targets.filter((t) => !aligned?.translations.some((r) => r.target === t));
         if (missing.length) {
-            panel.replaceChildren(el('p', msg('Переводим…'), 'muted'));
+            const finish = showTranslationProgress(panel);
             $('selection').textContent = input.selectedText;
             details.replaceChildren();
             actions.replaceChildren();
-            const reply = await loadAligned({ reader, selection: input, ownerId, targets: missing, current });
+            const reply = await loadAligned({ reader, selection: input, ownerId, targets: missing, current }).finally(finish);
             if (!reply || !current() || accessDenied(reply)) return;
             if (reply.success && reply.result.translatedText) {
                 plainResults.set(reply.result.target, reply);
@@ -911,12 +912,12 @@ export async function startReading({ command, reader, session, open, home, state
                 reply.result.status === 'pending' ||
                 (aligned && aligned.source !== reply.result.source)
             ) {
-                const problem = translationProblem(reply, ownerId, msg('Не удалось разобрать выделение.'));
+                const problem = translationProblem(reply);
                 panel.replaceChildren(
-                    el('p', problem, 'muted'),
+                    el('p', problem || msg('Не удалось разобрать выделение.'), 'muted'),
                     button(msg('Повторить'), () => alignedView(ownerId), 'soft'),
                 );
-                if (reply.status !== 429 && !unavailable(reply))
+                if (!problem)
                     panel.append(
                         button(
                             msg('Перевод без разбора в 2000nl'),
@@ -1004,7 +1005,10 @@ export async function startReading({ command, reader, session, open, home, state
             panel.append(row);
             const current = () => rev === revision && row.isConnected && account() === id && permitted;
             async function load() {
-                body.replaceChildren(el('small', msg('Переводим…')));
+                const finish = showTranslationProgress(body);
+                return request().finally(finish);
+            }
+            async function request() {
                 const languageCode = await detected;
                 if (!current()) return;
 
@@ -1025,7 +1029,7 @@ export async function startReading({ command, reader, session, open, home, state
                     body.replaceChildren(
                         el(
                             'p',
-                            translationProblem(reply, id, msg('Перевод недоступен.')),
+                            translationProblem(reply) || msg('Перевод недоступен.'),
                             'muted',
                         ),
                         button(msg('Повторить'), load, 'soft'),
