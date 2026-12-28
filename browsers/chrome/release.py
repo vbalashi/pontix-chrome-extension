@@ -166,6 +166,12 @@ def verify_release(actual, expected):
     # A docs-only follow-up need not change the recorded build commit.
     require(re.fullmatch('[a-f0-9]{40}', record['revision']) and
             {**record, 'revision': rebuilt['revision']} == rebuilt, 'Different release metadata')
+    if record['revision'] != rebuilt['revision']:
+        inputs = ['src', 'build-reader.cjs', 'browsers/chrome/release.py']
+        for ref in (record['revision'], rebuilt['revision']):
+            require(git('cat-file', '-t', ref).strip() == b'commit', 'Unknown release commit')
+        require(git('ls-tree', record['revision'], '--', *inputs) ==
+                git('ls-tree', rebuilt['revision'], '--', *inputs), 'Different release source')
     return record
 
 
@@ -231,7 +237,7 @@ def main():
         for name, info in record['packages'].items():
             print(info['sha256'], name)
         if args.prepare:
-            print('Files ready. Confirm the loaded version separately in Chrome:', prepare(dest, args.prepare))
+            print('Files ready. Confirm the loaded version separately in Chrome:', prepare(candidate, args.prepare))
 
 
 if __name__ == '__main__':

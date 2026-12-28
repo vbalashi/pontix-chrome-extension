@@ -623,8 +623,8 @@ async function target(profile, match) {
 
 async function run() {
     assert.ok(process.env.CHROME_BINARY, 'Set CHROME_BINARY to the Chrome for Testing executable');
-    const build = path.resolve('build');
-    assert.ok(fs.existsSync(path.join(build, 'manifest.json')), 'Run npm run package first');
+    const build = path.resolve('.build/legacy');
+    assert.ok(fs.existsSync(path.join(build, 'manifest.json')), 'Run npm run package:legacy first');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pontix-connect-'));
     const profile = path.join(dir, 'profile');
     const fixture = fixtureServer(dir);

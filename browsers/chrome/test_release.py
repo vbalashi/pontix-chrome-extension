@@ -70,6 +70,16 @@ class ChromeRelease(unittest.TestCase):
             release.verify_release(self.dest, expected)
         self.assertEqual(path.read_text(), 'local edit')
 
+    def test_different_release_source_is_rejected(self):
+        self.write(self.dest)
+        expected = self.dest.parent / 'expected'
+        self.write(expected)
+        record = self.dest / 'release.json'
+        record.write_text(record.read_text().replace('a' * 40, 'b' * 40))
+        with patch.object(release, 'git', side_effect=[b'commit', b'commit', b'different', b'sources']):
+            with self.assertRaisesRegex(ValueError, 'Different release source'):
+                release.verify_release(self.dest, expected)
+
     def test_mixed_channel_origin_or_connect_state_is_rejected(self):
         store = self.bundles['store']
         staged = release.staging(store)
