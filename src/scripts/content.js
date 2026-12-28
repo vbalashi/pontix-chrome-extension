@@ -110,6 +110,16 @@ if (window.translatorExtensionLoaded) {
             for (const type of ['mousedown', 'touchend', 'keyup']) {
                 document.addEventListener(type, rememberSelectionRoot, listen);
             }
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden) return;
+                // A tab switch can swallow mouseup and leave an old range deduplicated.
+                isMouseDown = false;
+                lastSelection = null;
+                lastProcessedTime = 0;
+                clearTimeout(selectionTimeout);
+                clearTimeout(mouseUpTimeout);
+                clearTimeout(doubleClickTimeout);
+            });
             document.addEventListener('mousedown', () => {
                 isMouseDown = true;
                 clearTimeout(selectionTimeout);
@@ -168,10 +178,10 @@ if (window.translatorExtensionLoaded) {
                         if (sender.id !== chrome.runtime.id || sender.tab ||
                             sender.url !== chrome.runtime.getURL('html/sidebar.html')) return false;
                         sendResponse({ ready: true });
-                        if (request.restore === true && !isMouseDown && !window.getSelection()?.isCollapsed) {
+                        if (request.restore === true && !isMouseDown) {
                             lastSelection = null;
                             lastProcessedTime = 0;
-                            processSelection();
+                            processSelection(true);
                         }
                         return false;
                     }
@@ -227,9 +237,9 @@ if (window.translatorExtensionLoaded) {
     }
 
     // Process the current selection
-    function processSelection() {
+    function processSelection(restored = false) {
         try {
-            if (isMouseDown) return;
+            if (isMouseDown || (globalThis.PontixFrames && document.hidden)) return;
             // Prevent rapid duplicate processing
             const currentTime = Date.now();
             if (currentTime - lastProcessedTime < MIN_PROCESS_INTERVAL) {
@@ -305,7 +315,7 @@ if (window.translatorExtensionLoaded) {
             const startElement = startNode?.nodeType === Node.ELEMENT_NODE ? startNode : startNode?.parentElement;
             const sourceLanguage = startElement?.closest('[lang]')?.lang ?? document.documentElement.lang;
             globalThis.PontixFrames?.mark(null);
-            sendToSidePanel(selectedText, sentence, null, { ...locator, languageCode: sourceLanguage });
+            sendToSidePanel(selectedText, sentence, null, { ...locator, languageCode: sourceLanguage, restored });
         } catch (error) {
             console.error("Error processing selection:", error);
         }
@@ -321,6 +331,7 @@ if (window.translatorExtensionLoaded) {
             chrome.runtime.sendMessage({
                 version: 1,
                 action: 'textSelected',
+                ...(locator.restored === true && { restored: true }),
                 selectedText: selectedText,
                 sentence: sentence,
                 error: error,

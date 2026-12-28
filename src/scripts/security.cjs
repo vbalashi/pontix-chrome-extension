@@ -42,6 +42,7 @@ function boundedSelectionSnapshot(payload = {}, sender = {}, now = Date.now()) {
         action: 'textSelected',
         selectedText,
         sentence,
+        ...(payload.restored === true && { restored: true }),
         error: boundText(payload.error, 500),
         requestId: boundText(payload.requestId, 120) || `selection-${now}`,
         tabId: Number.isInteger(sender.tab?.id) ? sender.tab.id : null,
@@ -171,6 +172,9 @@ function validateInternalMessage(message = {}, sender = {}, runtimeId = '') {
     }
 
     if (action === 'textSelected') {
+        if (message.restored !== undefined && typeof message.restored !== 'boolean') {
+            return { ok: false, error: 'invalid_restore_flag' };
+        }
         if (!Number.isInteger(sender.tab?.id)) {
             return { ok: false, error: 'missing_tab_context' };
         }

@@ -38,3 +38,30 @@ test('tab switches and navigation clear selection and discard obsolete pending c
         expect(display).toHaveBeenLastCalledWith({});
     } finally { dom.window.close(); }
 });
+
+test('returning to a tab requests its live range, never a cached selection from another tab', async () => {
+    const dom = new JSDOM('', { runScripts: 'outside-only' });
+    const listeners = {};
+    const subscribe = key => ({ addListener: fn => { listeners[key] = fn; } });
+    const display = jest.fn();
+    const probe = jest.fn();
+    const browser = {
+        windows: { getCurrent: async () => ({ id: 1 }) },
+        tabs: { query: async () => [{ id: 8 }], onActivated: subscribe('activate'), onUpdated: subscribe('update') },
+        storage: { onChanged: subscribe('storage') },
+        runtime: { sendMessage: async () => ({ success: true, selection: null }) },
+    };
+    try {
+        dom.window.eval(code);
+        await dom.window.observePanelSelections(browser, display, probe);
+        await tick();
+        listeners.activate({ windowId: 1, tabId: 9 });
+        await tick();
+        const active = probe.mock.calls[1][2];
+        listeners.activate({ windowId: 1, tabId: 8 });
+        await tick();
+        expect(active()).toBe(false);
+        expect(probe.mock.calls.map(([id, restore]) => [id, restore])).toEqual([[8, true], [9, true], [8, true]]);
+        expect(display.mock.calls).toEqual([[{}], [{}], [{}]]);
+    } finally { dom.window.close(); }
+});

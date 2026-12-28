@@ -14,7 +14,7 @@ export async function checkReaderPage(browser, tabId, restore, current, host) {
         const reply = await browser.tabs
             .sendMessage(
                 tabId,
-                { action: 'pontixReaderReady', restore: restore && attempt === 0 },
+                { action: 'pontixReaderReady', restore },
                 { frameId: 0 },
             )
             .catch(() => null);

@@ -88,3 +88,43 @@ test('the original page confirms its opaque selection document only to the worke
         window.close();
     }
 });
+
+test('Reader restores only a live selection and unlocks a same-range reselect after a lost mouseup', async () => {
+    const dom = new JSDOM('<p>woord</p>', { runScripts: 'outside-only', url: 'https://reader.test/', pretendToBeVisual: true });
+    const { window } = dom;
+    const doc = window.document;
+    try {
+        let handle;
+        const sendMessage = jest.fn().mockResolvedValue({});
+        window.chrome = { runtime: {
+            id: 'pontix', getURL: name => 'chrome-extension://pontix/' + name,
+            onMessage: { addListener(listener) { handle = listener; } }, sendMessage,
+        } };
+        window.console.log = jest.fn();
+        window.eval(fs.readFileSync(path.join(__dirname, '../src/reader/readerFrames.js'), 'utf8'));
+        loadContent(window);
+        await new Promise(resolve => window.addEventListener('load', resolve, { once: true }));
+        const range = doc.createRange();
+        range.selectNodeContents(doc.querySelector('p'));
+        const select = () => window.getSelection().addRange(range);
+        const restore = () => handle({ action: 'pontixReaderReady', restore: true },
+            { id: 'pontix', url: 'chrome-extension://pontix/html/sidebar.html' }, () => {});
+        const deliveries = () => sendMessage.mock.calls.map(([m]) => m).filter(m => m.action === 'textSelected');
+        select();
+        restore();
+        doc.dispatchEvent(new window.Event('mousedown'));
+        Object.defineProperty(doc, 'hidden', { value: true, configurable: true });
+        doc.dispatchEvent(new window.Event('visibilitychange'));
+        Object.defineProperty(doc, 'hidden', { value: false });
+        restore();
+        expect(deliveries().map(m => m.restored)).toEqual([true, true]);
+        window.getSelection().removeAllRanges();
+        restore();
+        expect(deliveries()).toHaveLength(2);
+        select();
+        doc.dispatchEvent(new window.Event('keyup'));
+        await new Promise(resolve => window.setTimeout(resolve, 250));
+        expect(deliveries()).toHaveLength(3);
+        expect(deliveries()[2].restored).toBeUndefined();
+    } finally { window.close(); }
+});

@@ -1,5 +1,5 @@
 import { button, el } from './readerSettings.js';
-import { attribute, msg, write } from './readingLocale.js';
+import { attribute, msg } from './readingLocale.js';
 
 export function openBilling() {
     return chrome.tabs.create({ url: 'https://app.2000nl.app/?destination=billing' });
@@ -14,36 +14,40 @@ export function accessProblem(reply) {
 // Only static copy is used in the example. Opening it never submits a selection.
 export function premiumOffer({ connected, access, signIn, retry }) {
     const box = el('section', '', 'reader-offer');
-    const heading = el('div', '', 'offer-heading');
-    const brand = el('span', '2000', 'sense-brand');
-    brand.append(el('span', 'nl'));
-    heading.append(brand);
-    box.append(heading);
     if (connected && !access.success) {
         box.append(el('p', accessProblem(access)), button(msg('Проверить ещё раз'), retry, '', 'retry-access'));
         return box;
     }
-    heading.append(' Premium');
-    const example = el('div', '', 'offer-example');
-    const source = el('i', 'Ze ging op een bank in het park zitten.');
-    source.lang = 'nl';
-    example.append(source, el('div', msg('Она села на скамейку в парке.')));
+    const heading = el('div', '', 'offer-heading');
+    const example = el('div', '', 'reading-info offer-example');
+    example.id = 'premium-example';
     example.hidden = true;
-    const toggle = button('ⓘ', () => {
+    example.append(el('p', msg('В Premium ИИ смотрит на предложение, чтобы выбрать значение слова.')));
+    for (const [before, after, meaning] of [
+        ['op een ', ' in het park', msg('скамейка')],
+        ['geld bij de ', '', msg('банк')],
+    ]) {
+        const source = el('i');
+        source.lang = 'nl';
+        source.append(before, el('strong', 'bank'), after);
+        const row = el('p');
+        row.append(source, ' — ', el('strong', meaning));
+        example.append(row);
+    }
+    const toggle = button('i', () => {
         example.hidden = !example.hidden;
         toggle.setAttribute('aria-expanded', String(!example.hidden));
         attribute(toggle, 'aria-label', example.hidden ? msg('Как работает контекст') : msg('Закрыть'));
-        write(toggle, example.hidden ? 'ⓘ' : '⊗');
-    });
+    }, 'info-button');
     attribute(toggle, 'aria-label', msg('Как работает контекст'));
+    toggle.setAttribute('aria-controls', example.id);
     toggle.setAttribute('aria-expanded', 'false');
-    heading.append(toggle);
-    box.append(
-        el('p', msg('ИИ учитывает всё предложение и может точнее перевести слово.')),
-        example,
+    heading.append(
         connected
-            ? button(msg('Как подключить Premium'), openBilling, '', 'open-billing')
+            ? button(msg('О 2000nl Premium'), openBilling, '', 'open-billing')
             : button(msg('Войти в 2000nl'), signIn, '', 'explain-selection'),
+        toggle,
     );
+    box.append(heading, example);
     return box;
 }

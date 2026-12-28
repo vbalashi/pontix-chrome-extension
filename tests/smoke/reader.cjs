@@ -503,7 +503,7 @@ async function run() {
             await until('free account uses Google and retains dictionary access', () =>
                 fixture.calls.personal === 8 && fixture.calls.lookup > 0);
             assert.equal(fixture.calls.translate, 0);
-            await clickSelector('.offer-heading button');
+            await clickSelector('.offer-heading .info-button');
             await waitFor('.offer-example');
             await shot('free');
             await click('follow-site');

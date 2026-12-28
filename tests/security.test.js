@@ -131,3 +131,11 @@ test('private collection commands only accept their own bounded, owner-scoped fi
         expect(validateInternalMessage(invalid, panel, 'ext').ok).toBe(false);
     }
 });
+
+test('only a boolean restore signal can suppress an automatic translation', () => {
+    const sender = { id: 'ext', frameId: 0, tab: { id: 1 } };
+    const request = { version: 1, action: 'textSelected', restored: true };
+    expect(validateInternalMessage(request, sender, 'ext').ok).toBe(true);
+    expect(boundedSelectionSnapshot(request, sender).restored).toBe(true);
+    expect(validateInternalMessage({ ...request, restored: 'true' }, sender, 'ext').ok).toBe(false);
+});

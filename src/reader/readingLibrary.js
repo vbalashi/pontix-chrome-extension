@@ -226,6 +226,7 @@ function saveAction(options, item, draft) {
         control.removeAttribute('aria-disabled');
         if (reply?.success) {
             item.already = true;
+            item.listName = reply.result.listName;
             item.entryId = reply.result.entryId || item.entryId;
             draft = null;
             const badge = card.querySelector('.sense-draft');
@@ -283,6 +284,8 @@ function saveAction(options, item, draft) {
             control.replaceChildren(el('span', '✓', 'sense-tick'), textNode(msg('Сохранено в ')), brand, el('span', '›'));
             attribute(control, 'aria-label', msg('Сохранено в 2000nl. Открыть запись'));
             attribute(control, 'title', msg('Открыть сохранённое значение'));
+            const destination = [item.listName, options.accountEmail].filter(Boolean).join(' · ');
+            if (destination) slot.append(el('small', destination, 'sense-destination'));
         } else {
             const verb = draft ? msg('Создать статью в') : msg('Сохранить в');
             control.replaceChildren(textNode(verb), ' ', brand);

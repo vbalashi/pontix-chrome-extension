@@ -82,7 +82,7 @@ async function run() {
             assert.equal(await menu.evaluate(node => node.scrollWidth === node.clientWidth), true);
             assert.equal(await page.locator('main').isVisible(), false);
             assert.equal(await menu.locator('.pref-billing').count(), kind === 'free' ? 1 : 0);
-            assert.equal(await menu.locator('.sense-brand').textContent(), kind === 'premium' ? '2000nl Premium' : '2000nl');
+            assert.equal(await menu.locator('.sense-brand').textContent(), kind === 'premium' ? '2000nl Premium' : kind === 'free' ? '2000nl Free' : '2000nl');
             if (process.env.PREF_SHOTS) {
                 await page.screenshot({ path: path.join(process.env.PREF_SHOTS, kind + '.png') });
             }

@@ -51,7 +51,7 @@ const manifest = {
     ...base,
     key: identity.key,
     background: { ...base.background, service_worker: workerFile },
-    name: store ? base.name : identity.name + ' · ' + identity.version,
+    name: identity.name,
     version: identity.version,
     version_name: identity.version,
     description: 'Перевод выделенного текста, толкования и словарь 2000nl в боковой панели Chrome.',
@@ -76,7 +76,7 @@ const manifest = {
             js: ['readerFrames.js', 'content.js'],
         },
     ],
-    action: { default_title: identity.name + ' ' + identity.version, default_icon: base.icons },
+    action: { default_title: identity.name, default_icon: base.icons },
 };
 fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 for (const f of [

@@ -3,7 +3,7 @@ import { locales, msg, uiLocale } from './readingLocale.js';
 import { themePicker } from './readingControls.js';
 import { accessProblem } from './readingPremium.js';
 
-function accountDetails({ connected, access, signIn, signOut, openBilling, retry }) {
+function accountDetails({ connected, user, manifest, access, signIn, signOut, openBilling, retry }) {
     const section = el('section', '', 'pref-account');
     const heading = el('div', '', 'pref-account-heading');
     const brand = el('span', '2000', 'sense-brand');
@@ -11,6 +11,13 @@ function accountDetails({ connected, access, signIn, signOut, openBilling, retry
     heading.append(brand);
     if (connected) heading.append(button(msg('Выйти'), signOut, '', 'account-logout'));
     section.append(heading);
+    if (connected) {
+        const identity = el('div', user?.email || user?.id || msg('Адрес почты недоступен'), 'pref-identity');
+        identity.dir = 'auto';
+        section.append(identity);
+    }
+    const server = manifest?.host_permissions?.[0];
+    if (server) section.append(el('small', new URL(server).host, 'pref-server'));
     if (!connected) {
         section.append(
             el('p', msg('С Premium ИИ переводит слово с учётом предложения и объясняет его значение.')),
@@ -22,8 +29,9 @@ function accountDetails({ connected, access, signIn, signOut, openBilling, retry
         if (access.result.commercialEnabled) brand.append(' Premium');
         section.append(el('p', msg('Перевод по контексту и толкование включены.')));
     } else {
+        brand.append(' Free');
         section.append(
-            el('p', msg('Сейчас переводит Google. С Premium ИИ переводит слово с учётом предложения и объясняет его значение.')),
+            el('p', msg('Если у вас есть Premium, сравните адрес почты здесь и на сайте 2000nl.')),
             button(msg('Как подключить Premium'), openBilling, 'pref-billing'),
         );
     }
@@ -47,7 +55,9 @@ export function renderPreferences(menu, options) {
     picker.onchange = () => changeLocale(picker.value);
     row.append(el('span', msg('Язык интерфейса')), picker);
 
-    menu.append(back, el('h2', msg('Настройки')), languages, row, themePicker(state, changeTheme), accountDetails(options));
+    const about = el('details', '', 'pref-about');
+    about.append(el('summary', msg('О расширении')), el('p', msg('Pontix · версия {0}', options.manifest?.version)));
+    menu.append(back, el('h2', msg('Настройки')), accountDetails(options), languages, row, themePicker(state, changeTheme), about);
     menu.scrollTop = 0;
     back.focus({ preventScroll: true });
 }

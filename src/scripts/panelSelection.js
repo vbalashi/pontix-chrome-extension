@@ -30,7 +30,7 @@ async function observePanelSelections(browser, display, probe) {
     }
 
     browser.tabs.onActivated.addListener(event => {
-        if (event.windowId === windowId) activate(event.tabId);
+        if (event.windowId === windowId) activate(event.tabId, true);
     });
     browser.tabs.onUpdated.addListener((id, change) => {
         if (probe && id === tabId && change.status === 'complete') checkSelection(true, false);

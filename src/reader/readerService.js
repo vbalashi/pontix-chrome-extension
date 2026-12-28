@@ -147,14 +147,15 @@ async function destination(params, m) {
             : fail('collection_unavailable');
     const { list, name, ambiguous } = defaultList(collections, m.languageCode);
     if (ambiguous || truncated) return fail('choose_list');
-    if (list) return { success: true, result: { listId: list.id } };
+    if (list) return { success: true, result: { listId: list.id, listName: list.name } };
     const create = await lists.get('platformCreateCollection')(params, { ...m, name });
+    if (create.success) return { ...create, result: { ...create.result, listName: name } };
     if (create.error !== 'duplicate_user_list') return create;
     const again = await lists.get('platformCollections')(params, m);
     if (!again.success) return again;
     const retry = defaultList(again.result.collections, m.languageCode);
     return retry.list && !retry.ambiguous && !again.result.truncated
-        ? { success: true, result: { listId: retry.list.id } }
+        ? { success: true, result: { listId: retry.list.id, listName: retry.list.name } }
         : fail('choose_list');
 }
 
@@ -351,7 +352,7 @@ async function apply(params, m) {
     }
     return {
         success: true,
-        result: { entryId, listId, created, recentFailed, already: !!added.result.already },
+        result: { entryId, listId, listName: dest.result.listName, created, recentFailed, already: !!added.result.already },
     };
 }
 
@@ -408,7 +409,10 @@ async function readingLookup(params, m) {
         if (ambiguous || catalog.result.truncated) return fail('choose_list');
         if (list) {
             for (const item of candidates) {
-                if (item.languageCode === languageCode) item.already = item.collectionIds.includes(list.id);
+                if (item.languageCode === languageCode) {
+                    item.already = item.collectionIds.includes(list.id);
+                    if (item.already) item.listName = list.name;
+                }
             }
         }
     }

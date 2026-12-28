@@ -366,6 +366,7 @@ switch (scenario) {
         const [word] = coffee.result.items;
         assert.equal(word.headword, 'koffie');
         assert.ok(word.suggestedForm && word.already);
+        assert.equal(word.listName, 'Из Pontix · NL');
         assert.equal(word.label, 'кофе');
         assert.equal(word.description, 'Напиток');
         assert.equal(word.exampleTranslation, 'Чёрный кофе.');
@@ -1266,6 +1267,7 @@ switch (scenario) {
         assert.equal((await run(request)).error, 'entry_unavailable');
         const reply = await run(add);
         assert.ok(reply.success && !reply.result.recentFailed);
+        assert.equal(reply.result.listName, 'Из Pontix · NL');
         const key = 'readerRecent:' + ownerId + ':nl';
         const rows = stored[key];
         assert.deepEqual(Object.keys(rows[0]).sort(), ['addedAt', 'entryId', 'listId']);

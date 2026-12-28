@@ -29,7 +29,8 @@ test('Reader is independent of the legacy build, with the registered Chrome iden
             .replace(/./g, (c) => String.fromCharCode(97 + parseInt(c, 16)));
     expect(chromeId(base.key)).toBe('ofmhmmhipihfilncknbacapjhdfhjnhn');
     expect(chromeId(manifest.key)).toBe('odbdniaogfjdkaalmomnjmlnpphhcnad');
-    expect(manifest.name).toBe('Pontix · ' + manifest.version);
+    expect(manifest.name).toBe('Pontix');
+    expect(manifest.action.default_title).toBe('Pontix');
     expect(manifest.background.service_worker).toBe('reader-worker-' + manifest.version + '.js');
     expect(manifest.host_permissions).toContain('https://app.2000nl.app/*');
     expect(manifest.content_security_policy.extension_pages).toContain('https://app.2000nl.app');

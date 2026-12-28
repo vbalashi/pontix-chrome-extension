@@ -599,7 +599,6 @@ function update() {
     if (enabled() && !$('reading').hidden) run();
 }
 async function start() {
-    $('build-label').textContent = chrome.runtime.getManifest().version;
     const [prefs, result] = await Promise.all([
         legacyReaderProfiles ? chrome.storage.local.get('readerPreferences') : {},
         command('get2000nlSession'),

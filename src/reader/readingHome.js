@@ -385,7 +385,8 @@ export async function startReading({ command, reader, session, open, home, state
     function options() {
         if (!popup('settings')) return;
         renderPreferences(menu, {
-            favorites, connected: !!account(), state, manageLanguages, close, access, retry: refreshAccess, openBilling,
+            favorites, connected: !!account(), user: session.user, manifest: chrome.runtime.getManifest(),
+            state, manageLanguages, close, access, retry: refreshAccess, openBilling,
             changeTheme(value) {
                 state.theme = value;
                 theme();
@@ -639,7 +640,7 @@ export async function startReading({ command, reader, session, open, home, state
                 ? msg('2000nl получает введённый текст без адреса страницы.')
                 : msg('2000nl ищет статью в словаре и передаёт ИИ выделение и предложение для перевода. Ответ может сохраняться в аккаунте.')
             : connected && !selection.manual
-              ? msg('Google получит выделение, а 2000nl — выделение и предложение для поиска в словаре.')
+              ? msg('Google переведёт только выделенный текст. Для поиска значения в словаре 2000nl получит этот текст вместе с предложением.')
               : msg('Google получает только текст, который вы переводите.');
         if (scope && !pendingSave) {
             const auto = button(
@@ -651,17 +652,25 @@ export async function startReading({ command, reader, session, open, home, state
                         grants.add(scope.key);
                         run();
                     }
-                    auto.setAttribute('aria-checked', String(grants.has(scope.key)));
+                    updateNotice();
                 },
                 'auto-read',
                 'follow-site',
             );
             auto.setAttribute('role', 'switch');
-            auto.setAttribute('aria-checked', String(grants.has(scope.key)));
             auto.setAttribute('aria-describedby', note.id);
-            const notice = msg('Автоперевод действует на {0}, пока открыта панель.', scope.host);
-            attribute(auto, 'title', notice);
-            note.append(el('p', notice));
+            const explanation = el('p');
+            function updateNotice() {
+                const enabled = grants.has(scope.key);
+                const notice = enabled
+                    ? msg('На {0} каждое новое выделение переводится автоматически, пока панель открыта.', scope.host)
+                    : msg('Автоперевод выключен. Нажмите «Перевести» или включите автоперевод для {0}.', scope.host);
+                auto.setAttribute('aria-checked', String(enabled));
+                attribute(auto, 'title', notice);
+                write(explanation, notice);
+            }
+            updateNotice();
+            note.append(explanation);
             controls.append(auto);
         }
         note.append(el('p', policy));
@@ -677,7 +686,7 @@ export async function startReading({ command, reader, session, open, home, state
         info.setAttribute('aria-controls', note.id);
         info.setAttribute('aria-expanded', 'false');
         controls.append(info, note);
-        if (view?.permitted || (scope && grants.has(scope.key) && !$('reading').hidden)) {
+        if (view?.permitted || (!selection.restored && scope && grants.has(scope.key) && !$('reading').hidden)) {
             run();
             return;
         }
@@ -774,6 +783,7 @@ export async function startReading({ command, reader, session, open, home, state
                 : { ...selection, selectedText: term, sentence: context },
             host: slot,
             ownerId: id,
+            accountEmail: session.user?.email,
             reader: manualView?.reader || reader,
             draftAccess: () => access.result?.contextTranslation,
             onDraftDenied(reply) {
@@ -1036,7 +1046,10 @@ export async function startReading({ command, reader, session, open, home, state
 
     $('profiles').onclick = languageMenu;
     attribute($('profiles'), 'aria-label', msg('Языки перевода'));
-    $('settings').onclick = options;
+    $('settings').onclick = () => {
+        options();
+        if (!menu.hidden) refreshAccess();
+    };
     icon($('settings'), 'settings', msg('Настройки'));
     attribute($('home'), 'aria-label', msg('К чтению'));
     document.querySelector('footer').remove();
@@ -1053,6 +1066,8 @@ export async function startReading({ command, reader, session, open, home, state
     };
     $('toolbar').hidden = true;
     document.addEventListener('pointerdown', (e) => {
+        const help = document.querySelector('.offer-heading [aria-expanded=true]');
+        if (help && !help.closest('.reader-offer').contains(e.target)) help.click();
         const info = controls.querySelector('.info-button');
         if (info && !controls.contains(e.target) && info.getAttribute('aria-expanded') === 'true')
             info.click();
@@ -1061,7 +1076,9 @@ export async function startReading({ command, reader, session, open, home, state
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
             const info = controls.querySelector('.info-button[aria-expanded="true"]');
-            if (info) info.click();
+            const help = document.querySelector('.offer-heading [aria-expanded=true]');
+            if (help) { help.click(); help.focus(); }
+            else if (info) info.click();
             else if (!menu.hidden) close();
             else if ($('history-back')) $('history-back').click();
             else if (!pasteHost.hidden) $('cancel-paste')?.click();

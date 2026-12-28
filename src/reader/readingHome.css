@@ -274,12 +274,12 @@
 .reading-controls .auto-read[aria-checked='true']::after {
     background: radial-gradient(circle at 20px center, var(--bg) 5px, transparent 6px), var(--muted);
 }
-.reading-controls .info-button {
+:is(.reading-controls, .offer-heading) .info-button {
     width: 22px;
     font-size: 0;
     text-align: center;
 }
-.reading-controls .info-button::after {
+:is(.reading-controls, .offer-heading) .info-button::after {
     content: 'i';
     display: inline-block;
     border: 1px solid currentColor;
@@ -621,38 +621,39 @@
 }
 
 .reader-offer {
-    margin-top: 20px;
-    padding-top: 12px;
-    border-top: 1px solid var(--rule);
+    position: relative;
+    margin-top: 12px;
     font: 400 14px/1.45 Inter, system-ui, sans-serif;
-}
-.reader-offer p {
-    margin: 10px 0;
     color: var(--muted);
 }
 .reader-offer button {
     color: var(--sense-link);
-    padding: 2px 0;
+    padding: 5px 0;
 }
-.reader-offer .offer-heading {
+.offer-heading {
     display: flex;
     align-items: center;
     gap: 4px;
-    font-weight: 600;
 }
-.reader-offer .offer-heading button {
-    margin-left: auto;
-    font-size: 16px;
-    min-width: 24px;
+.offer-heading button {
+    font: inherit;
 }
-.offer-example {
-    padding: 10px;
-    background: var(--sense-surface);
-    border-radius: 12px;
-    margin-bottom: 10px;
+.reader-offer .offer-example {
+    top: auto;
+    bottom: 100%;
+    left: 0;
+    right: auto;
+    max-height: 55vh;
+    overflow: auto;
 }
-.offer-example i {
-    font: italic 16px/1.4 var(--serif);
+.offer-example i { font: italic 16px/1.4 var(--serif); }
+.offer-example strong { color: var(--sense-link); }
+.sense-destination {
+    display: block;
+    text-align: center;
+    overflow-wrap: anywhere;
+    color: var(--muted);
+    margin-top: 5px;
 }
 .reading-home .translation[data-provider='google'] .tag {
     display: block;

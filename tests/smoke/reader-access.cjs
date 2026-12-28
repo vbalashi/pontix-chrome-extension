@@ -7,7 +7,7 @@ const { pathToFileURL } = require('node:url');
 const { setImmediate: settle } = require('node:timers/promises');
 const { JSDOM } = require('jsdom');
 
-async function check(build) {
+async function check(build, manifest) {
     const html = path.resolve(build, 'html');
     const { window } = new JSDOM(fs.readFileSync(path.join(html, 'sidebar.html'), 'utf8'));
     const { document } = window;
@@ -16,11 +16,12 @@ async function check(build) {
     window.HTMLElement.prototype.scrollIntoView = noop;
     let display;
     Object.assign(globalThis, {
-        window, document, NodeFilter: window.NodeFilter,
+        window, document, NodeFilter: window.NodeFilter, Option: window.Option,
         ResizeObserver: class { observe() {} },
         fetch: () => assert.fail('Unexpected network request'),
         observePanelSelections: (_, callback) => { display = callback; },
         chrome: {
+            runtime: { getManifest: () => manifest },
             storage: { local: { get: async () => ({ readingHome: { targets } }) }, onChanged: { addListener: noop } },
             tabs: { onActivated: { addListener: noop } },
         },
@@ -58,23 +59,45 @@ async function check(build) {
     };
     const expectCalls = (...actions) => assert.deepEqual(calls.splice(0), actions);
     const google = targets.map(() => 'basicTranslation');
-    const session = { connected: true, user: { id: 'fixture' } };
+    const session = { connected: true, user: { id: 'fixture', email: 'reader@example.test' } };
     try {
         await startReading({ reader, session, state: {}, theme: noop, home: noop, toast: noop });
+        await click('#settings');
+        assert.equal(document.querySelector('.pref-identity').textContent, session.user.email);
+        assert.equal(document.querySelector('.pref-server').textContent, new URL(manifest.host_permissions[0]).host);
+        assert.equal(document.querySelector('.pref-account-heading .sense-brand').textContent, '2000nl Free');
+        assert.ok(document.querySelector('.pref-about p').textContent.includes(manifest.version));
+        await click('.pref-back');
         await select();
         expectCalls();
         await click('#run');
         expectCalls(...google);
         await select();
         expectCalls();
+        assert.match(document.querySelector('#translation-info').textContent, /выключен/);
         await click('#follow-site');
+        assert.match(document.querySelector('#translation-info').textContent, /автоматически/);
         expectCalls(...google);
         await select();
         expectCalls(...google);
 
+        display({ selectedText: 'huis', languageCode: 'nl', url: 'https://reader.test/', restored: true });
+        await settle();
+        expectCalls();
+        await click('#run');
+        expectCalls(...google);
+        await click('.offer-heading .info-button');
+        assert.equal(document.querySelectorAll('.offer-example i strong').length, 2);
+        document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
+        assert.equal(document.querySelector('.offer-example').hidden, true);
+
         // A site grant for Google cannot initiate Premium requests. Zero replies
         // suppress discussion but must not block an explicit contextual translation.
         access.contextTranslation = 'allowed';
+        await click('#settings');
+        assert.equal(document.querySelector('.pref-account-heading .sense-brand').textContent, '2000nl Premium');
+        assert.equal(document.querySelector('.pref-billing'), null);
+        await click('.pref-back');
         window.dispatchEvent(new window.Event('focus'));
         await settle();
         await select();
@@ -120,7 +143,7 @@ async function main() {
         for (const [index, build] of builds.entries()) {
             const copy = path.join(temp, index.toString(), path.basename(build));
             fs.cpSync(path.join(build, 'html'), path.join(copy, 'html'), { recursive: true });
-            await check(copy);
+            await check(copy, JSON.parse(fs.readFileSync(path.join(build, 'manifest.json'), 'utf8')));
         }
     } finally {
         fs.rmSync(temp, { recursive: true, force: true });
