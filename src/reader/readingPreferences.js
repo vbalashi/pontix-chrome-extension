@@ -27,7 +27,6 @@ function accountDetails({ connected, user, manifest, access, signIn, signOut, op
         section.append(el('p', accessProblem(access)), button(msg('Проверить ещё раз'), retry, 'pref-retry'));
     } else if (access.result.contextTranslation === 'allowed') {
         if (access.result.commercialEnabled) brand.append(' Premium');
-        section.append(el('p', msg('Перевод по контексту и толкование включены.')));
     } else {
         brand.append(' Free');
         section.append(
@@ -55,8 +54,8 @@ export function renderPreferences(menu, options) {
     picker.onchange = () => changeLocale(picker.value);
     row.append(el('span', msg('Язык интерфейса')), picker);
 
-    const about = el('details', '', 'pref-about');
-    about.append(el('summary', msg('О расширении')), el('p', msg('Pontix · версия {0}', options.manifest?.version)));
+    const about = el('section', '', 'pref-about');
+    about.append(el('span', msg('О расширении')), el('p', msg('Pontix · версия {0}', options.manifest?.version)));
     menu.append(back, el('h2', msg('Настройки')), accountDetails(options), languages, row, themePicker(state, changeTheme), about);
     menu.scrollTop = 0;
     back.focus({ preventScroll: true });

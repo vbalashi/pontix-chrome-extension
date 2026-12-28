@@ -14,7 +14,6 @@ export const messages = {
     "Выбрано 4 языка. Чтобы выбрать другой, снимите одну отметку.": ["4 languages selected. Deselect one to choose another.", "4 talen geselecteerd. Vink er één uit om een andere te kiezen."],
     "Для подготовки статьи с ИИ нужен 2000nl Premium.": ["Creating an entry with AI requires 2000nl Premium.", "Voor een woordenboekartikel met AI heb je 2000nl Premium nodig."],
     "Подготовка статьи временно недоступна.": ["Entry creation is temporarily unavailable.", "Een artikel maken is tijdelijk niet mogelijk."],
-    "Перевод по контексту и толкование включены.": ["Contextual translation and definitions are on.", "Vertaling in context en uitleg zijn ingeschakeld."],
     "Перевод без разбора в 2000nl": ["Translate without analysis in 2000nl", "Vertalen zonder analyse in 2000nl"],
     "Как работает контекст": ["How context works", "Hoe context werkt"],
     "Не удалось проверить подписку.": ["Could not check your subscription.", "Je abonnement kon niet worden gecontroleerd."],

@@ -65,3 +65,27 @@ test('returning to a tab requests its live range, never a cached selection from 
         expect(display.mock.calls).toEqual([[{}], [{}], [{}]]);
     } finally { dom.window.close(); }
 });
+
+test('the panel saves the outgoing view before clearing and forgets inactive navigations and closures', async () => {
+    const dom = new JSDOM('', { runScripts: 'outside-only' });
+    const listeners = {};
+    const subscribe = key => ({ addListener: fn => { listeners[key] = fn; } });
+    const events = [];
+    const browser = {
+        windows: { getCurrent: async () => ({ id: 1 }) },
+        tabs: { query: async () => [{ id: 8 }], onActivated: subscribe('activate'),
+            onUpdated: subscribe('update'), onRemoved: subscribe('remove') },
+        storage: { onChanged: subscribe('storage') },
+        runtime: { sendMessage: async () => ({ success: true, selection: null }) },
+    };
+    try {
+        dom.window.eval(code);
+        await dom.window.observePanelSelections(browser, () => events.push('clear'), null, {
+            leave: id => events.push('leave ' + id), forget: id => events.push('forget ' + id),
+        });
+        listeners.activate({ windowId: 1, tabId: 9 });
+        listeners.update(8, { status: 'loading' });
+        listeners.remove(9);
+        expect(events).toEqual(['clear', 'leave 8', 'clear', 'forget 8', 'forget 9']);
+    } finally { dom.window.close(); }
+});

@@ -2,7 +2,7 @@ import { msg, textNode, write, attribute, uiLocale, setLocale, refreshLocale } f
 import { openBilling, premiumOffer, accessProblem } from './readingPremium.js';
 import { attachDiscussion } from './readingDiscussion.js';
 import { openManual } from './readingManual.js';
-import { checkReaderPage } from './readingConnection.js';
+import { checkReaderPage, tabTranslations } from './readingConnection.js';
 import { renderPreferences } from './readingPreferences.js';
 import { icon, editLanguages, pasteText } from './readingControls.js';
 import { button, el, languages } from './readerSettings.js';
@@ -48,7 +48,8 @@ export async function startReading({ command, reader, session, open, home, state
     const useAI = () => !!account() && access.success && access.result.contextTranslation === 'allowed';
     const grants = new Set();
     const informed = new Set();
-    // Only the active reading path lives in the side panel, never in storage.
+    const tabs = tabTranslations();
+    let pageSelection, restoredLookup;
     let clauseParent, lexical, viewTerm, lookupSlot, pastedOver, manual, returningArticle;
     function endManual() {
         if (!manual) return;
@@ -73,6 +74,7 @@ export async function startReading({ command, reader, session, open, home, state
     function clearAccountViews() {
         accessGeneration++;
         access = { success: false };
+        tabs.clear();
         grants.clear();
         chats.clear();
         informed.clear();
@@ -414,7 +416,7 @@ export async function startReading({ command, reader, session, open, home, state
         const article =
             !selection.manual &&
             lookupSlot?.isConnected &&
-            lookupSlot.querySelector('.sense-article,.sense-option') &&
+            lookupSlot.querySelector('.sense-article,.sense-option,.sense-box .sense-name') &&
             !lookupSlot.querySelector('[aria-busy="true"],button:disabled,.sense-retry')
                 ? { slot: lookupSlot, lexical, term: viewTerm, owner: account() }
                 : undefined;
@@ -499,6 +501,7 @@ export async function startReading({ command, reader, session, open, home, state
     function display(view) {
         endManual();
         returningArticle = view?.article;
+        restoredLookup = view?.restoredLookup;
         closePaste();
         lexical = undefined;
         lookupSlot = undefined;
@@ -730,6 +733,8 @@ export async function startReading({ command, reader, session, open, home, state
         if (!account() || !selection.sourceBinding || (expanded && child === undefined) || !term) return;
         if (lookupSlot?.isConnected && viewTerm === term && lookupSlot.dataset.target === targets[0]) return;
         viewTerm = term;
+        const skipLookup = restoredLookup === term;
+        restoredLookup = undefined;
         const stored = returningArticle;
         returningArticle = undefined;
         if (
@@ -749,6 +754,14 @@ export async function startReading({ command, reader, session, open, home, state
         lexical = undefined;
         showSource(source);
         present();
+        if (skipLookup) {
+            // Never replay an unfinished dictionary request on tab activation.
+            lookupSlot = el('div');
+            lookupSlot.dataset.target = targets[0];
+            lookupSlot.append(button(msg('Найти в словаре 2000nl'), () => choose(term, source), 'soft'));
+            details.replaceChildren(lookupSlot);
+            return;
+        }
         choose(term, source);
     }
     async function choose(term, source, fragment, manualView) {
@@ -827,6 +840,7 @@ export async function startReading({ command, reader, session, open, home, state
     }
     function resetRecipient() {
         permitted = false;
+        tabs.clear();
         grants.clear();
         informed.clear();
         pastedOver = undefined;
@@ -1120,16 +1134,32 @@ export async function startReading({ command, reader, session, open, home, state
         (s) => {
             pastedOver = undefined;
             resetViews();
+            pageSelection = s;
+            const saved = tabs.take(s, accessScope(s, session, useAI()), targets);
             selection = s;
+            if (saved) {
+                ({ alternate, expanded, parentPhrase, clauseParent } = saved);
+                if (expanded || parentPhrase || clauseParent)
+                    selection = { ...saved.selection, sourceBinding: s.sourceBinding };
+            }
             pendingSave = false;
             if (s.explicitExcerpt || (s.selectedText && !busy)) home();
-            display();
+            display(saved);
             if (!$('reading').hidden) document.querySelector('main').scrollTop = 0;
         },
         (tabId, restore, current) => {
             const rev = revision;
             if (!selection.selectedText)
                 checkReaderPage(chrome, tabId, restore, () => current() && rev === revision, $('empty'));
+        },
+        {
+            forget: tabs.forget,
+            leave(tabId) {
+                if (busy || !permitted || selection.manual || pageSelection?.tabId !== tabId) return;
+                tabs.save(pageSelection, accessScope(pageSelection, session, useAI()), targets, {
+                    ...snapshot(), alternate, expanded, parentPhrase, clauseParent, restoredLookup: viewTerm,
+                });
+            },
         },
     );
 }

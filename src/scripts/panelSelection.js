@@ -1,5 +1,5 @@
 // Display only selections belonging to this panel's active tab and document.
-async function observePanelSelections(browser, display, probe) {
+async function observePanelSelections(browser, display, probe, history) {
     const { id: windowId } = await browser.windows.getCurrent();
     let tabId;
     let generation = 0;
@@ -22,6 +22,7 @@ async function observePanelSelections(browser, display, probe) {
     }
 
     function activate(id, restore = false) {
+        if (Number.isInteger(tabId)) history?.leave(tabId);
         generation++;
         tabId = id;
         navigatedAt = 0;
@@ -34,12 +35,14 @@ async function observePanelSelections(browser, display, probe) {
     });
     browser.tabs.onUpdated.addListener((id, change) => {
         if (probe && id === tabId && change.status === 'complete') checkSelection(true, false);
+        if (change.status === 'loading' || change.url) history?.forget(id);
         if (id === tabId && (change.status === 'loading' || change.url)) {
             generation++;
             navigatedAt = Date.now();
             display({});
         }
     });
+    if (history) browser.tabs.onRemoved.addListener(history.forget);
     browser.storage.onChanged.addListener((changes, area) => {
         if (area === 'session' && changes.sidePanel_textSelected?.newValue) checkSelection();
     });

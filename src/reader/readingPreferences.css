@@ -104,5 +104,5 @@
     margin-top: 10px;
     font-size: 14px;
 }
-.pref-about summary { cursor: pointer; padding: 14px 0; }
+.pref-about span { display: block; margin: 14px 0 5px; }
 .pref-about p { margin: 0; color: var(--muted); }

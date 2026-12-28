@@ -14,12 +14,12 @@ async function check(build, manifest) {
     const targets = ['en', 'de', 'fr', 'ru'];
     const noop = () => {};
     window.HTMLElement.prototype.scrollIntoView = noop;
-    let display;
+    let display, history;
     Object.assign(globalThis, {
         window, document, NodeFilter: window.NodeFilter, Option: window.Option,
         ResizeObserver: class { observe() {} },
         fetch: () => assert.fail('Unexpected network request'),
-        observePanelSelections: (_, callback) => { display = callback; },
+        observePanelSelections: (_, callback, probe, tabs) => { display = callback; history = tabs; },
         chrome: {
             runtime: { getManifest: () => manifest },
             storage: { local: { get: async () => ({ readingHome: { targets } }) }, onChanged: { addListener: noop } },
@@ -58,6 +58,7 @@ async function check(build, manifest) {
     async function reader(action, args) {
         if (action === 'readerAccess') return { success: true, result: { ...access } };
         calls.push(action);
+        if (action === 'readingLookup') return { success: true, result: { items: [] } };
         if (action === 'basicTranslation') {
             assert.deepEqual(Object.keys(args).sort(), ['languageCode', 'target', 'text']);
             return { success: true, result: { translatedText: 'test' } };
@@ -82,6 +83,53 @@ async function check(build, manifest) {
     };
     const expectCalls = (...actions) => assert.deepEqual(calls.splice(0), actions);
     const google = targets.map(() => 'basicTranslation');
+    const page = {
+        tabId: 7, frameId: 0, url: 'https://reader.test/', selectedText: 'huis',
+        sentence: 'Een huis.', languageCode: 'nl',
+        sourceBinding: { documentId: 'document', navigationId: 'page', charStart: 4, charEnd: 8 },
+    };
+    async function tabReturn(...expected) {
+        display({ ...page, restored: true });
+        await settle();
+        expectCalls();
+        await click('#run');
+        expectCalls(...expected, 'readingLookup');
+        history.leave(7);
+        display({});
+        await settle();
+        assert.equal(document.querySelector('.translated'), null);
+        display({ ...page, tabId: 8, restored: true });
+        await settle();
+        assert.ok(document.querySelector('#run'));
+        display({});
+        display({ ...page, restored: true });
+        await settle();
+        expectCalls();
+        assert.equal(document.querySelector('#run'), null);
+        assert.equal(document.querySelectorAll('.translated').length, targets.length);
+        assert.ok(document.querySelector('#dictionary .sense-name'));
+        history.leave(7);
+        display({});
+        display({ ...page, restored: true, sentence: 'Het huis.' });
+        await settle();
+        expectCalls();
+        assert.ok(document.querySelector('#run'));
+    }
+    const { tabTranslations } = await import(pathToFileURL(path.join(html, 'readingConnection.js')));
+    const cache = tabTranslations();
+    const view = { permitted: true, aligned: { translations: targets.map(target => ({ target })) } };
+    const scope = { key: 'owner-provider' };
+    const same = { ...page, restored: true };
+    for (const args of [
+        [same, { key: 'other' }, targets], [same, scope, ['de']],
+        [{ ...same, sourceBinding: { ...page.sourceBinding, documentId: 'other' } }, scope, targets],
+        [{ ...same, selectedText: 'other' }, scope, targets], [page, scope, targets],
+    ]) {
+        cache.save(page, scope, targets, view);
+        assert.equal(cache.take(...args), undefined);
+    }
+    cache.save(page, scope, targets, { permitted: true, plainResults: new Map() });
+    assert.equal(cache.take(same, scope, targets), undefined);
     const session = { connected: true, user: { id: 'fixture', email: 'reader@example.test' } };
     try {
         await startReading({ reader, session, state: {}, theme: noop, home: noop, toast: noop });
@@ -90,7 +138,9 @@ async function check(build, manifest) {
         assert.equal(document.querySelector('.pref-server').textContent, new URL(manifest.host_permissions[0]).host);
         assert.equal(document.querySelector('.pref-account-heading .sense-brand').textContent, '2000nl Free');
         assert.ok(document.querySelector('.pref-about p').textContent.includes(manifest.version));
+        assert.equal(document.querySelector('details.pref-about'), null);
         await click('.pref-back');
+        await tabReturn(...google);
         await select();
         expectCalls();
         await click('#run');
@@ -120,6 +170,7 @@ async function check(build, manifest) {
         await click('#settings');
         assert.equal(document.querySelector('.pref-account-heading .sense-brand').textContent, '2000nl Premium');
         assert.equal(document.querySelector('.pref-billing'), null);
+        assert.equal(document.querySelector('.pref-account p'), null);
         await click('.pref-back');
         window.dispatchEvent(new window.Event('focus'));
         await settle();
@@ -130,6 +181,7 @@ async function check(build, manifest) {
         assert.equal(document.querySelectorAll('.translated').length, targets.length);
         assert.equal(document.querySelector('.ask-toggle'), null);
 
+        await tabReturn('accountPhrase');
         Object.assign(access, { readerDiscussion: 'allowed', aiRepliesRemaining: 1 });
         window.dispatchEvent(new window.Event('focus'));
         await settle();

@@ -47,3 +47,38 @@ export async function checkReaderPage(browser, tabId, restore, current, host) {
     }
     host.append(paste);
 }
+
+// Keep at most one completed view per tab for the lifetime of this panel.
+// Chrome supplies a new binding on return. Never replace it with a cached one.
+export function tabTranslations() {
+    const views = new Map();
+    function key(s, scope, targets) {
+        const binding = s.sourceBinding;
+        if (!scope || !Number.isInteger(s.tabId) || !binding?.navigationId || !s.selectedText) return;
+        return JSON.stringify([
+            scope.key, targets, s.url, s.frameId, binding.documentId, binding.navigationId,
+            binding.source?.languageCode, binding.contextHash, binding.charStart, binding.charEnd,
+            s.selectedText, s.sentence, s.languageCode,
+        ]);
+    }
+    return {
+        clear: () => views.clear(),
+        forget: id => views.delete(id),
+        save(root, scope, targets, view) {
+            const identity = key(root, scope, targets);
+            if (!identity || !view.permitted) return;
+            const complete = targets.every(code => view.plainMode || !view.aligned
+                ? view.plainResults.get(code)?.result?.translatedText
+                : view.aligned.translations.some(row => row.target === code));
+            if (!complete) return;
+            views.delete(root.tabId);
+            views.set(root.tabId, { identity, view });
+            if (views.size > 8) views.delete(views.keys().next().value);
+        },
+        take(s, scope, targets) {
+            const saved = views.get(s.tabId);
+            views.delete(s.tabId);
+            if (s.restored && saved && saved.identity === key(s, scope, targets)) return saved.view;
+        },
+    };
+}
