@@ -107,12 +107,24 @@ export async function startReading({ command, reader, session, open, home, state
     $('selection').before(controls);
     const originLabel = el('small', '', 'source-language');
     $('selection').after(originLabel);
+    function updateIntent() {
+        if (!account() || pendingSave) return;
+        for (const [id, source] of [['run', $('selection').lang], ['translate-paste', $('paste-source')?.value]]) {
+            const submit = $(id);
+            if (submit)
+                submit.textContent = targets.length === 1 && targets[0] === source ? 'Объяснить' : 'Перевести';
+        }
+    }
     function showSource(code) {
         paintSource(originLabel, code, lexical, viewTerm);
         $('selection').lang = code && code !== 'auto' ? code : '';
+        updateIntent();
     }
     function present() {
-        decorateResults(panel, targets, lexical, plainResults);
+        decorateResults(
+            panel, targets, lexical, plainResults, account() && $('selection').lang, viewTerm,
+            child === undefined ? aligned?.translations : undefined,
+        );
         if (selection.sourceBinding && account())
             offerExpression(panel, selection.selectedText, closeFragment.expression);
     }
@@ -136,6 +148,7 @@ export async function startReading({ command, reader, session, open, home, state
     function persist() {
         if (manual && manual.target !== targets[0]) endManual();
         summary();
+        updateIntent();
         chrome.storage.local
             .set({ readingHome: { targets, favorites, theme: state.theme } })
             .catch(() => toast('Не удалось запомнить настройки.', true));
@@ -160,16 +173,22 @@ export async function startReading({ command, reader, session, open, home, state
     function languageMenu() {
         if (!popup('profiles')) return;
         if ($('reading').hidden && !$('translate-paste')) home();
-        menu.append(el('small', 'Языки перевода'));
+        const title = el('small', 'Языки перевода');
+        menu.append(title);
         const controls = new Map();
+        const order = () => [...targets, ...favorites.filter((c) => !targets.includes(c))];
         function refresh() {
-            for (const [code, { check, first, move }] of controls) {
+            let anchor = title;
+            for (const code of order()) {
+                const { row, check, first, move } = controls.get(code);
+                if (anchor.nextElementSibling !== row) anchor.after(row);
+                anchor = row;
                 check.disabled = check.checked && targets.length === 1;
                 first.hidden = code !== targets[0];
                 move.hidden = targets.indexOf(code) <= 0;
             }
         }
-        for (const code of [...targets, ...favorites.filter((c) => !targets.includes(c))]) {
+        for (const code of order()) {
             const row = el('div', '', 'reading-language'),
                 label = el('label'),
                 check = el('input');
@@ -179,6 +198,7 @@ export async function startReading({ command, reader, session, open, home, state
             check.onchange = () => {
                 targets = check.checked ? [...targets, code] : targets.filter((c) => c !== code);
                 refresh();
+                if (!check.disabled) check.focus({ preventScroll: true });
                 persist();
                 if (permitted && !$('reading').hidden && pasteHost.hidden) {
                     if (!selection.manual) details.replaceChildren();
@@ -192,12 +212,13 @@ export async function startReading({ command, reader, session, open, home, state
                     if (!selection.manual) details.replaceChildren();
                     renderTranslations();
                 }
-                check.focus({ preventScroll: true });
                 refresh();
+                check.focus({ preventScroll: true });
+                menu.scrollTop = 0;
                 persist();
             });
             move.setAttribute('aria-label', 'Показать первым — ' + languages[code]);
-            controls.set(code, { check, first, move });
+            controls.set(code, { row, check, first, move });
             label.append(check, document.createTextNode(languages[code]));
             row.append(label, first, move);
             menu.append(row);
@@ -254,6 +275,7 @@ export async function startReading({ command, reader, session, open, home, state
             },
             {
                 connected: !!account(),
+                updateIntent,
                 cancel: () => {
                     closePaste();
                     $('paste-text').focus({ preventScroll: true });
@@ -475,7 +497,9 @@ export async function startReading({ command, reader, session, open, home, state
             ? Promise.resolve(selection.languageCode)
             : selectionLanguage(selection, (text) => chrome.i18n.detectLanguage(text));
         detected.then((code) => {
-            if (rev === revision) showSource(lexical?.languageCode || aligned?.source || code);
+            if (rev !== revision) return;
+            showSource(lexical?.languageCode || aligned?.source || code);
+            if (permitted) present();
         });
         $('selection').textContent = text;
         $('selection').classList.toggle('long', text.length > 55);

@@ -242,6 +242,16 @@
     color: var(--muted);
     padding: 5px 0;
 }
+/* Text controls keep their hit area and keyboard outline, without a hover plate. */
+.reading-home :is(.reading-controls button, header button, #cancel-paste, .back, #tools .back-phrase) {
+    -webkit-tap-highlight-color: transparent;
+}
+.reading-home :is(.reading-controls button, header button, #cancel-paste, .back, #tools .back-phrase):hover:not(:disabled) {
+    background: transparent;
+}
+.reading-home :is(.reading-controls button:not(.auto-read), #cancel-paste, .back, #tools .back-phrase):hover:not(:disabled) {
+    color: var(--fg);
+}
 .reading-controls #sentence-toggle,
 .reading-controls #back-phrase {
     margin-right: auto;
@@ -570,4 +580,20 @@
 }
 .reading-home .expression-link:hover:not(:disabled) {
     color: var(--accent);
+}
+
+.reading-home .translation .tag.meaning-label {
+    display: block;
+    margin-bottom: 4px;
+}
+.reading-home .translation > div > .reading-note.definition-note,
+.reading-home .meaning-fallback:not(.meaning-unavailable) {
+    display: inline;
+    margin: 0;
+    font: 400 21px/1.3 var(--serif);
+    color: var(--fg);
+}
+.reading-home .translation > div > .reading-note.definition-note:lang(ru),
+.reading-home .meaning-fallback:not(.meaning-unavailable):lang(ru) {
+    font-family: Spectral, var(--serif);
 }

@@ -18,7 +18,7 @@ const sentence = 'Zij leest een nieuw boek.';
 const brokerSentence = 'Dat zyn ook makelaars in koffi, doch hun adres behoeft ge niet te weten.';
 const nameSentence = 'Als ik u zeg hoe ik heet — Batavus—dan houd ik u voor een leugenaar.';
 const research = 'Er was uitvoerig forensisch onderzoek verricht.';
-const passage = [brokerSentence, nameSentence, research].join(' ');
+const passage = [brokerSentence, nameSentence, research, 'Песчаная коса уходила далеко в море.'].join(' ');
 const longSentence = 'De lezer heeft vandaag in de bibliotheek een heel interessant verhaal gevonden en hij wil het graag nog een keer lezen als hij er morgen weer is.';
 const definition = 'Een verzameling bladzijden.';
 const translation = 'a new book';
@@ -299,6 +299,10 @@ function fixtureServer(dir, reader=false) {
                         listMemberships: w.headword === 'koffie' ? [{ id: listId, kind: 'user' }] : [],
                     })) });
                 }
+                if (access && body.query === 'коса') {
+                    assert.equal(body.languageCode, 'ru');
+                    return json({ items: [] });
+                }
                 if (access && body.query === fragment) {
                     assert.equal(body.languageCode, 'nl');
                     assert.ok(!body.contextText || body.contextText === sentence);
@@ -458,6 +462,24 @@ function fixtureServer(dir, reader=false) {
                 }
                 calls.translate++;
                 if(reader&&process.env.READER_ACCESS_SMOKE){
+                    if (body.text === word && body.targets?.includes('nl')) {
+                        assert.equal(body.format, 'reader-v1');
+                        assert.deepEqual(body.targets, ['ru', 'nl']);
+                        return json({ format: body.format, source: 'nl', status: 'ready', translations: [
+                            { target: 'ru', segments: [{ text: 'книга', ids: [0] }], glosses: ['книга'], note: 'Речь о чтении.' },
+                            { target: 'nl', segments: [{ text: 'een verzameling bladzijden die je kunt lezen', ids: [0] }],
+                                glosses: ['een werk om te lezen'], note: 'Ze is aan het lezen.' },
+                        ] });
+                    }
+                    if (body.text === 'коса') {
+                        assert.equal(body.contextText, 'Песчаная коса уходила далеко в море.');
+                        assert.equal(body.format, 'reader-v1');
+                        assert.deepEqual(body.targets, ['ru']);
+                        return json({format: body.format, source: 'ru', status: 'ready', translations: [{
+                            target: 'ru', segments: [{ text: 'узкая полоса суши, выступающая в море', ids: [0] }],
+                            glosses: ['узкая полоса суши'], note: 'На это указывают слова «песчаная» и «в море».',
+                        }]});
+                    }
                     if (Object.hasOwn(projections, body.text)) {
                         const [translatedText, translatorComment] = projections[body.text];
                         assert.equal(body.targetLanguageCode, 'ru');

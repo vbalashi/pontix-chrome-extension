@@ -60,17 +60,41 @@ export function paintSource(host, code, info, term) {
     }
 }
 
-export function decorateResults(panel, targets, info, plainResults) {
+export function decorateResults(panel, targets, info, plainResults, source, term, alignedNotes) {
     for (const row of panel.querySelectorAll('.translation')) {
         const code = row.dataset.target;
         const tag = row.querySelector('.tag');
         const translation = row.querySelector('.translated');
-        tag.textContent = targets.length === 1 ? 'Здесь' : code.toUpperCase();
-        tag.classList.toggle('context-label', targets.length === 1);
+        const explain = source === code;
+        const single = targets.length === 1;
+        tag.textContent = explain
+            ? (single ? '' : code.toUpperCase() + ' · ') + 'Толкование'
+            : single ? 'Здесь' : code.toUpperCase();
+        tag.classList.toggle('context-label', single || explain);
+        tag.classList.toggle('meaning-label', explain);
         tag.title = languages[code] || code;
         if (!translation) continue;
-        const usual = targets[0] === code && info?.usual;
-        const literal = plainResults.get(code)?.result?.literalTranslatedText;
+        // Older plain responses can echo the selection and put the meaning in the note.
+        // Keep the original result intact for a change of target order or language detection.
+        const echo = explain && same(translation.textContent, term);
+        const note = row.querySelector('.reading-note');
+        translation.hidden = echo;
+        if (note) note.classList.toggle('definition-note', echo);
+        const fallback = row.querySelector('.meaning-fallback');
+        if (echo && (!note || note.closest('details'))) {
+            const text = plainResults.get(code)?.result?.translatorComment || alignedNotes?.find((r) => r.target === code)?.note;
+            const line = fallback || el('span', '', 'meaning-fallback');
+            line.lang = code;
+            line.dir = 'auto';
+            if (text) putEmphasis(line, text, code);
+            else line.textContent = 'Нет пояснения для этого фрагмента.';
+            line.classList.toggle('meaning-unavailable', !text);
+            if (!fallback) translation.after(line);
+        } else fallback?.remove();
+        const extra = note?.closest('details');
+        if (extra) extra.hidden = echo;
+        const usual = !explain && targets[0] === code && info?.usual;
+        const literal = !explain && plainResults.get(code)?.result?.literalTranslatedText;
         const lines = [
             ['usual', 'Обычно', usual],
             ['literal', 'Буквально', literal && !same(literal, usual || '') ? literal : ''],

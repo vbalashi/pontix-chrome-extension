@@ -23,7 +23,7 @@ const rules = [
     'Infer the source language from selection and sentence, favouring the selected span in mixed text. Return its ISO language code.',
     'Translate ONLY selection, once for each requested target, in order. Sentence and start are context only. Never supply the entire sentence unless selected.',
     'Keep incomplete fragments incomplete. Use ellipses if needed. If omitted context reverses polarity or completes an idiom, explain it briefly in note, never silently change scope.',
-    'For a target matching the source, paraphrase simply in the source language. Use the requested language throughout each answer.',
+    'For a target matching the source, define the word or expression in simple language in this particular sense, or restate a whole sentence more simply. Do not echo the selection. Use the requested language throughout each answer.',
     'Segments concatenate verbatim, including spaces and punctuation, to the natural translation. In target order link each segment to zero-based source word ids. Split independent words. Use multiple ids for fused expressions and [] only for punctuation or implied words.',
     'A negative construction can map distant words to one segment. Never infer alignment from equal positions.',
     'Provide one short contextual gloss per source word in exact id order, even for articles, omitted words and repetitions. Explain grammatical function if needed. Note is empty unless context matters. Return plain text only.',

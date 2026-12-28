@@ -76,6 +76,33 @@ decorateResults(host, ['ru', 'en'], { usual: 'нужно' }, new Map());
 assert.equal(host.querySelector('.tag').textContent, 'RU');
 assert.ok(!host.querySelector('.usual,.literal'));
 
+// A native-language row explains the selected sense. Other rows remain translations.
+const term = host.querySelector('.translated');
+term.textContent = 'коса';
+const explanation = document.createElement('p');
+explanation.className = 'reading-note';
+explanation.textContent = 'Узкая полоса суши.';
+term.after(explanation);
+decorateResults(host, ['ru'], { usual: 'коса' }, literal, 'ru', 'коса');
+assert.equal(host.querySelector('.tag').textContent, 'Толкование');
+assert.ok(term.hidden && explanation.classList.contains('definition-note'));
+assert.ok(!host.querySelector('.usual,.literal,.meaning-unavailable'));
+explanation.remove();
+decorateResults(host, ['ru'], {}, literal, 'ru', 'коса');
+assert.ok(host.querySelector('.meaning-unavailable'));
+decorateResults(host, ['en', 'ru'], {}, literal, 'ru', 'коса', [{ target: 'ru', note: 'Узкая полоса суши.' }]);
+assert.equal(host.querySelector('.meaning-fallback').textContent, 'Узкая полоса суши.');
+term.textContent = 'узкая полоса суши';
+decorateResults(host, ['en', 'ru'], {}, literal, 'ru', 'коса');
+assert.ok(!term.hidden && !host.querySelector('.meaning-unavailable'));
+assert.equal(host.querySelector('.tag').textContent, 'RU · Толкование');
+host.querySelector('.translation').dataset.target = 'nl';
+term.textContent = 'iets moeilijks leren accepteren';
+decorateResults(host, ['nl', 'ru'], {}, new Map(), 'nl', 'verwerken');
+assert.equal(host.querySelector('.tag').textContent, 'NL · Толкование');
+decorateResults(host, ['nl'], {}, new Map(), 'de', 'verarbeiten');
+assert.equal(host.querySelector('.tag').textContent, 'Здесь');
+
 const { chooseMeaning } = await import(pathToFileURL(path.resolve(process.argv[2], 'html/readingLibrary.js')));
 const queries = [];
 let mode = 'verified';

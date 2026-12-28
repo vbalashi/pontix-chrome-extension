@@ -95,7 +95,7 @@ async function pasteLanguage(text) {
     }
 }
 
-export async function pasteText(page, translate, { connected, cancel, initialText, initialLanguage } = {}) {
+export async function pasteText(page, translate, { connected, cancel, initialText, initialLanguage, updateIntent } = {}) {
     const form = el('div', '', 'paste-editor');
     const area = el('textarea');
     area.id = 'paste-input';
@@ -159,6 +159,7 @@ export async function pasteText(page, translate, { connected, cancel, initialTex
         source.hidden = !ready;
         question.hidden = detecting || !ready || !!source.value;
         run.disabled = !ready || !source.value;
+        updateIntent?.();
     }
     function setLanguage(code, tentative = false) {
         if (/^[a-z]{2,3}$/.test(code) && code !== 'und') {

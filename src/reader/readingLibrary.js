@@ -106,8 +106,8 @@ function translationButton(options, missing, refresh) {
 
 function articleContent(box, item, target, showLemma) {
     const { languageCode, headword, label, description, definition, example, exampleTranslation } = item;
-    if (showLemma) box.append(localized('div', headword, 'sense-lemma', languageCode));
-    if (label) box.append(localized('div', capitalize(label), 'sense-name', target));
+    if (showLemma) box.append(localized('span', headword, 'sense-lemma', languageCode));
+    if (label) box.append(localized('span', capitalize(label), 'sense-name', target));
     if (definition) box.append(localized('div', definition, 'sense-definition', languageCode));
     if (description && description !== label && description !== definition)
         box.append(localized('div', description, 'sense-description', target));
@@ -127,12 +127,20 @@ export function renderArticle(options) {
     const { host, item, target, heading, more, showLemma, action, reader } = options;
     const box = el('section', '', 'sense-box sense-article');
     if (heading) {
-        const row = el('div', '', 'sense-header');
+        const row = el('span', '', 'sense-header');
         row.append(el('span', heading, 'sense-caption'));
-        if (more) row.append(more);
         box.append(row);
     }
     articleContent(box, item, target, showLemma);
+    if (more) {
+        // One native button for the full heading, never the example or save action.
+        const toggle = button('', more.toggle, 'sense-more');
+        toggle.setAttribute('aria-expanded', 'true');
+        const row = box.querySelector('.sense-header');
+        row.append(el('span', more.text, 'sense-link'));
+        box.prepend(toggle);
+        toggle.append(row, ...box.querySelectorAll('.sense-lemma, .sense-name'));
+    }
     if (!action && reader && needsTranslation(item, target)) {
         const current = () => box.isConnected && (!options.current || options.current());
         box.append(translationButton({ ...options, current }, [item], () => renderArticle(options)));
@@ -313,7 +321,7 @@ function offerDraft(options, headword, context) {
     if (options.dictionaryForm) {
         box.replaceChildren(
             el('div', 'Возможная форма для словаря', 'sense-caption'),
-            localized('div', headword, 'sense-lemma', languageCode),
+            localized('span', headword, 'sense-lemma', languageCode),
         );
     }
     const input = (multi ? 'фразу' : 'слово') + (context !== headword ? ' и предложение' : '');
@@ -464,10 +472,10 @@ function showChoices(options, rows) {
                 suggestedForm: !!common(selected, 'suggestedForm'),
                 languageCode,
             });
-        const container = el('div', '', list ? 'sense-list' : 'sense-single');
+        const container = el('div', '', list && rows.length > 1 ? 'sense-list' : 'sense-single');
         host.replaceChildren(container);
         const missing = (list ? rows : selected).filter((item) => needsTranslation(item, target));
-        if (list) {
+        if (list && rows.length > 1) {
             const header = el('div', '', 'sense-header');
             header.append(el('span', senses(rows.length), 'sense-caption'));
             if (missing.length) header.append(translationButton(options, missing, draw));
@@ -517,15 +525,10 @@ function showChoices(options, rows) {
                       : isPhrase
                         ? 'Выражение'
                         : 'Значение';
-            const more =
-                rows.length > 1
-                    ? button(
-                          list ? 'Свернуть  ⌃' : 'Ещё ' + senses(rows.length - 1) + ' ⌄',
-                          () => expand(null),
-                          'sense-link sense-more',
-                      )
-                    : null;
-            if (more) more.setAttribute('aria-expanded', String(list));
+            const more = {
+                text: list || rows.length === 1 ? 'Свернуть  ⌃' : 'Ещё ' + senses(rows.length - 1) + ' ⌄',
+                toggle: () => expand(null),
+            };
             const card = renderArticle({
                 host: part,
                 item,
@@ -535,7 +538,7 @@ function showChoices(options, rows) {
                 showLemma: !onInfo && distinctLemma(item, options.selection),
                 action: saveAction(options, item),
             });
-            if (!list && missing.length)
+            if ((!list || rows.length === 1) && missing.length)
                 card.lastElementChild.before(translationButton(options, missing, draw));
         }
     }

@@ -409,6 +409,9 @@ async function run() {
             await click('profiles');
             await clickSelector('.reading-language button:not([hidden])');
             assert.ok(await panel.evaluate("document.querySelector('.translation').dataset.target==='en'"));
+            assert.ok(await panel.evaluate(`
+                [...document.querySelectorAll('.reading-language input')].map(n => n.value).join(',') === 'en,ru,de' &&
+                document.querySelector('.reading-language small:not([hidden])').closest('.reading-language').querySelector('input').value === 'en'`));
             await click('profiles');
             await until('only presentation saved', () =>
                 worker.evaluate(async () => {
@@ -860,7 +863,7 @@ async function run() {
             await click('settings');
             await shot('contextual-verb-dark');
             await shot('contextual-verb-dark-action', true);
-            await clickSelector('.sense-more');
+            await panel.evaluate("document.querySelector('.sense-single .sense-name').click()");
             await waitFor('.sense-option .sense-context');
             assert.ok(
                 await panel.evaluate("document.querySelector('.sense-option .sense-name').textContent.includes('обязанным')"),
@@ -898,6 +901,10 @@ async function run() {
                 !document.querySelector('.sense-prepare') && document.querySelector('.sense-caption').textContent!=='В этом тексте'`),
             );
             await shot('historical-spelling');
+            await panel.evaluate("document.querySelector('.sense-single .sense-name').click()");
+            await waitFor('.sense-single .sense-option');
+            await clickSelector('.sense-single .sense-option');
+            await waitFor('.sense-single .sense-saved');
             assert.deepEqual(await receiptDates(), withPaste);
             assert.equal(fixture.collections.added, totalSaved);
             assert.equal(fixture.calls.translate, 12);
@@ -981,6 +988,50 @@ async function run() {
             console.log(
                 'PASS contextual verb, spelling, explicit scope changes, exact highlight, cached return',
             );
+            const previousTranslations = fixture.calls.translate;
+            await select('коса');
+            await until('same-language action', () => panel.evaluate("document.querySelector('#run')?.textContent === 'Объяснить'"));
+            await click('run');
+            await waitFor('.translated');
+            await waitFor('.sense-prepare');
+            assert.ok(await panel.evaluate(`
+                document.querySelector('.tag').textContent === 'Толкование' &&
+                document.querySelector('.translated').textContent.includes('полоса суши') &&
+                document.querySelector('.reading-note').lang === 'ru' &&
+                !document.querySelector('.literal,.usual')`));
+            await shot('russian-definition');
+            assert.equal(fixture.calls.translate, previousTranslations + 1);
+            await select(word);
+            await click('settings');
+            await click('my-languages');
+            await clickSelector('.favorite-languages input[value=nl]');
+            await click('profiles');
+            await clickSelector('.reading-language input[value=nl]');
+            await click('profiles');
+            await click('run');
+            await waitFor('.reading-note');
+            await switchFirst();
+            await until('Dutch definition first, Russian translation second', () => panel.evaluate(`
+                document.querySelector('.translation').dataset.target === 'nl' &&
+                document.querySelector('.tag').textContent === 'NL · Толкование' &&
+                document.querySelector('.reading-note')?.lang === 'nl' &&
+                document.querySelector('.translation[data-target=ru] .translated')?.textContent === 'книга' &&
+                !!document.querySelector('.sense-option') && !document.querySelector('.sense-translate')`));
+            await shot('dutch-definition');
+            await click('profiles');
+            await clickSelector('.reading-language input[value=ru]');
+            await click('profiles');
+            await waitFor('.sense-option');
+            assert.ok(await panel.evaluate(`
+                document.querySelectorAll('.translation').length === 1 &&
+                document.querySelector('.tag').textContent === 'Толкование' &&
+                document.querySelector('.sense-option').textContent.includes('reservering')`));
+            assert.equal(fixture.calls.translate, previousTranslations + 2);
+            await select('behoeft');
+            await click('profiles');
+            await clickSelector('.reading-language input[value=ru]');
+            await clickSelector('.reading-language input[value=nl]');
+            await click('profiles');
             await select(word);
             await click('profiles');
             await clickSelector('.reading-language input[value=en]');

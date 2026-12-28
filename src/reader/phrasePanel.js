@@ -112,7 +112,7 @@ export function renderPhrase({
                     draw();
                     heading.querySelectorAll('.word')[id]?.focus({ preventScroll: true });
                 },
-                'muted',
+                'muted back-phrase',
             );
             tools.append(back);
             back.focus({ preventScroll: true });
